@@ -1,0 +1,4 @@
+Parse error on line 24:
+...      SmartContract[{VaidyaRecords.sol 
+-----------------------^
+Expecting 'TAGEND', 'STR', 'MD_STR', 'UNICODE_TEXT', 'TEXT', 'TAGSTART', got 'DIAMOND_START'
