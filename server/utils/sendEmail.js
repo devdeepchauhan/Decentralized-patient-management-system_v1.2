@@ -1,44 +1,32 @@
 const nodemailer = require('nodemailer');
+const validator = require('validator');
 
-const sendEmail = async (options) => {
-  // In a real app, use real SMTP credentials. For now, use a simulated or Ethereal test account
-  // Or just mock it if real credentials are not present in .env
-  
-  // NOTE: For local testing without valid SMTP credentials, 
-  // we will just log the email content to console so the user can 'verify' it.
-  
-  const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST || 'smtp.ethereal.email',
-    port: process.env.SMTP_PORT || 587,
-    auth: {
-      user: process.env.SMTP_EMAIL || 'test@ethereal.email',
-      pass: process.env.SMTP_PASSWORD || 'password123',
-    },
+let transporter;
+function mailer() {
+  const port = Number(process.env.SMTP_PORT || 587);
+  transporter ||= nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port, secure: port === 465, requireTLS: true,
+    auth: { user: process.env.SMTP_EMAIL, pass: process.env.SMTP_PASSWORD },
+    connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 15000,
+    disableFileAccess: true, disableUrlAccess: true
   });
+  return transporter;
+}
 
-  const message = {
-    from: `${process.env.FROM_NAME || 'DPMS'} <${process.env.FROM_EMAIL || 'noreply@dpms.com'}>`,
-    to: options.email,
-    subject: options.subject,
-    html: options.html
-  };
-
+async function sendEmail({ email, subject, html }) {
+  if (!validator.isEmail(email)) return false;
   try {
-    if (process.env.NODE_ENV !== 'production' && !process.env.SMTP_EMAIL) {
-      console.log('--- SIMULATED EMAIL ---');
-      console.log('To:', options.email);
-      console.log('Subject:', options.subject);
-      console.log('Content:', options.html);
-      console.log('-----------------------');
-      return true;
-    } else {
-      await transporter.sendMail(message);
-      return true;
-    }
-  } catch (error) {
-    console.error('Email send failed', error);
+    const result = await mailer().sendMail({
+      from: { name: 'Vaidya', address: process.env.FROM_EMAIL || process.env.SMTP_EMAIL },
+      to: { address: email }, subject, html
+    });
+    return result.accepted.length === 1 && !result.rejected.length;
+  } catch {
+    console.error('SMTP delivery failed. Check the sender settings.');
     return false;
   }
-};
+}
 
+sendEmail.verify = () => mailer().verify();
 module.exports = sendEmail;

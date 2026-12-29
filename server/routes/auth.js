@@ -1,152 +1,130 @@
 const express = require('express');
 const router = express.Router();
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
-const crypto = require('crypto');
+const crypto = require('node:crypto');
+const { rateLimit } = require('express-rate-limit');
+const validator = require('validator');
 const User = require('../models/User');
-const OTPVerification = require('../models/OTPVerification');
+const Challenge = require('../models/OTPVerification');
+const Session = require('../models/Session');
 const sendEmail = require('../utils/sendEmail');
-const { auth } = require('../middleware/auth');
+const { owner, normalizeEmail } = require('../config');
+const { auth, roleCheck, verifiedCheck, issueSession, cookieOptions, digest, ownerVersion, publicUser, roles } = require('../middleware/auth');
 
-// Helper to generate & send OTP
-const generateAndSendOTP = async (email) => {
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
-  await OTPVerification.deleteMany({ email }); // Clear old
-  await OTPVerification.create({
-    email,
-    otp,
-    expiresAt: Date.now() + 10 * 60 * 1000, // 10 minutes
+const attempt = handler => (req, res, next) => handler(req, res).catch(next);
+const limit = { windowMs: 15 * 60000, standardHeaders: true, legacyHeaders: false,
+  message: { msg: 'Too many attempts. Please try again in 15 minutes.' } };
+const byIP = rateLimit({ ...limit, limit: 50 });
+const verifyByIP = rateLimit({ ...limit, limit: 50 });
+const byEmail = rateLimit({ ...limit, limit: 10, keyGenerator: req => digest(normalizeEmail(req.body?.email)) });
+const invalid = res => res.status(401).json({ msg: 'Incorrect email or password.' });
+const invalidCode = res => res.status(400).json({ msg: 'Code invalid or expired. Please retry or sign in again.' });
+const findAccount = email => User.findOne({ email }).collation({ locale: 'en', strength: 2 });
+
+async function sendChallenge(res, email, fields) {
+  const value = crypto.randomBytes(32).toString('hex');
+  const challenge = digest(value);
+  const otp = crypto.randomInt(100000, 1000000).toString();
+  const maxAge = 10 * 60000;
+  await Challenge.replaceOne({ _id: email }, {
+    _id: email, challenge, codeDigest: digest(challenge + ':' + otp),
+    attempts: 0, expiresAt: new Date(Date.now() + maxAge), ...fields
+  }, { upsert: true, runValidators: true });
+
+  const sent = await sendEmail({
+    email, subject: 'Your Vaidya sign-in code',
+    html: '<p>Your Vaidya verification code is <b>' + otp +
+      '</b>. It expires in 10 minutes. Do not share it. If you did not request it, ignore this email.</p>'
   });
-  await sendEmail({
-    email,
-    subject: 'Your DPMS Verification Code',
-    html: `<p>Your verification code is <b>${otp}</b>. It expires in 10 minutes.</p>`
+  if (!sent) {
+    await Challenge.deleteOne({ _id: email, challenge });
+    return res.status(503).json({ msg: 'Could not send your verification code. Please try again later.' });
+  }
+  res.cookie('challenge', value, { ...cookieOptions(), maxAge });
+  res.json({ requireOtp: true, email });
+}
+
+router.post('/register', byIP, byEmail, attempt(async (req, res) => {
+  const { name, password, role = 'PATIENT', walletAddress = '' } = req.body;
+  const email = normalizeEmail(req.body.email);
+  if (!['PATIENT', 'DOCTOR', 'NURSE'].includes(role)) {
+    return res.status(403).json({ msg: 'This role cannot be registered here.' });
+  }
+  if (!validator.isEmail(email) || typeof name !== 'string' || !name.trim() || name.length > 100 ||
+      typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password) > 72 ||
+      typeof walletAddress !== 'string' || ((role === 'DOCTOR' || walletAddress) &&
+      (!/^0x[0-9a-f]{40}$/i.test(walletAddress) || /^0x0{40}$/i.test(walletAddress)))) {
+    return res.status(400).json({ msg: 'Check your account details. Use at least 12 password characters and at most 72 bytes.' });
+  }
+  if (email === owner().email || await findAccount(email)) {
+    return res.status(409).json({ msg: 'This email is unavailable. Try signing in.' });
+  }
+  // Reserve no user account until the mailbox has been verified.
+  await sendChallenge(res, email, {
+    registration: { name: name.trim(), role, password: await bcrypt.hash(password, 12), walletAddress }
   });
-};
+}));
 
-// @route   POST api/auth/register
-// @desc    Register user (Doctor, Patient, Staff)
-// @access  Public
-router.post('/register', async (req, res) => {
-  const { name, email, password, role, walletAddress } = req.body;
-
-  try {
-    let user = await User.findOne({ email });
-    if (user) {
-      return res.status(400).json({ msg: 'User already exists' });
-    }
-
-    user = new User({
-      name,
-      email,
-      password,
-      role: role || 'PATIENT',
-      walletAddress
-    });
-
-    // Generate unique hashId for PATIENT
-    if (user.role === 'PATIENT') {
-      const uniqueString = `${user.email}-${Date.now()}`;
-      user.hashId = crypto.createHash('sha256').update(uniqueString).digest('hex').substring(0, 16);
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    user.password = await bcrypt.hash(password, salt);
-
-    await user.save();
-
-    await generateAndSendOTP(user.email);
-    res.json({ requireOtp: true, email: user.email, msg: 'OTP sent to email.' });
-
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server error');
+router.post('/login', byIP, byEmail, attempt(async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const { password } = req.body;
+  if (!validator.isEmail(email) || typeof password !== 'string' || !password || Buffer.byteLength(password) > 72) {
+    return invalid(res);
   }
-});
-
-// @route   POST api/auth/login
-// @desc    Authenticate user & get token
-// @access  Public
-router.post('/login', async (req, res) => {
-  const { email, password } = req.body;
-
-  try {
-    let user = await User.findOne({ email });
-    if (!user) {
-      return res.status(400).json({ msg: 'Invalid Credentials' });
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return res.status(400).json({ msg: 'Invalid Credentials' });
-    }
-
-    await generateAndSendOTP(user.email);
-    res.json({ requireOtp: true, email: user.email, msg: 'OTP sent to email.' });
-
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server error');
+  if (email === owner().email) {
+    if (!await bcrypt.compare(password, process.env.ADMIN_PASSWORD_HASH)) return invalid(res);
+    return sendChallenge(res, owner().email, { ownerVersion: ownerVersion() });
   }
-});
+  const user = await findAccount(email);
+  if (!user || normalizeEmail(user.email) !== email || !roles.includes(user.role) ||
+      !await bcrypt.compare(password, user.password)) return invalid(res);
+  await sendChallenge(res, email, { userId: user.id });
+}));
 
-// @route   POST api/auth/verify-otp
-// @desc    Verify OTP & get token
-// @access  Public
-router.post('/verify-otp', async (req, res) => {
-  const { email, otp } = req.body;
-
-  try {
-    const otpRecord = await OTPVerification.findOne({ email, otp });
-    if (!otpRecord) return res.status(400).json({ msg: 'Invalid OTP' });
-    if (otpRecord.expiresAt < Date.now()) return res.status(400).json({ msg: 'OTP Expired' });
-
-    let user = await User.findOne({ email });
-    if (!user) return res.status(400).json({ msg: 'User not found' });
-
-    // Mark user as email verified (even if we don't strictly enforce an emailVerified field yet)
-    await OTPVerification.deleteMany({ email });
-
-    const payload = {
-      user: {
-        id: user.id,
-        role: user.role
-      }
-    };
-
-    jwt.sign(
-      payload,
-      process.env.JWT_SECRET,
-      { expiresIn: 360000 },
-      (err, token) => {
-        if (err) throw err;
-        res.json({ token, user: { id: user.id, name: user.name, role: user.role, hashId: user.hashId, isVerified: user.isVerified } });
-      }
-    );
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server error');
+router.post('/verify-otp', verifyByIP, attempt(async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const { otp } = req.body;
+  if (!req.cookies.challenge || typeof otp !== 'string' || !/^\d{6}$/.test(otp)) return invalidCode(res);
+  const challenge = digest(req.cookies.challenge);
+  const filter = { _id: email, challenge, attempts: { $lt: 5 }, expiresAt: { $gt: new Date() } };
+  const pending = await Challenge.findOneAndDelete({ ...filter, codeDigest: digest(challenge + ':' + otp) });
+  if (!pending) {
+    await Challenge.updateOne(filter, { $inc: { attempts: 1 } });
+    return invalidCode(res);
   }
-});
-
-
-// @route   GET api/auth/user
-// @desc    Get user data
-// @access  Private
-router.get('/user', auth, async (req, res) => {
-  try {
-    const user = await User.findById(req.user.id).select('-password');
-    res.json(user);
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server Error');
+  res.clearCookie('challenge', cookieOptions());
+  let user;
+  if (email === owner().email) {
+    if (pending.ownerVersion !== ownerVersion()) return invalidCode(res);
+    user = owner();
+  } else if (pending.registration?.password) {
+    if (await findAccount(email)) return invalidCode(res);
+    const { name, role, password, walletAddress } = pending.registration;
+    if (!['DOCTOR', 'PATIENT', 'NURSE'].includes(role)) return invalidCode(res);
+    user = await User.create({ name, email, role, password, walletAddress,
+      hashId: role === 'PATIENT' ? crypto.randomBytes(12).toString('hex') : undefined });
+  } else {
+    user = await User.findById(pending.userId);
+    if (!user || !roles.includes(user.role) || normalizeEmail(user.email) !== email) return invalidCode(res);
   }
-});
+  await issueSession(req, res, user);
+  res.json({ user: publicUser(user) });
+}));
+
+router.post('/logout', attempt(async (req, res) => {
+  if (req.cookies.session) await Session.deleteOne({ _id: digest(req.cookies.session) });
+  if (req.cookies.challenge) await Challenge.deleteOne({ challenge: digest(req.cookies.challenge) });
+  res.clearCookie('session', cookieOptions());
+  res.clearCookie('challenge', cookieOptions());
+  res.json({ success: true });
+}));
+
+router.get('/user', auth, (req, res) => res.json(req.user));
 
 // @route   GET api/auth/patients/search/:hashId
 // @desc    Get patient info by their unique hash
 // @access  Private (Doctor)
-router.get('/patients/search/:hashId', auth, async (req, res) => {
+router.get('/patients/search/:hashId', auth, verifiedCheck, async (req, res) => {
   try {
     if (req.user.role !== 'DOCTOR') {
       return res.status(403).json({ msg: 'Not authorized' });
@@ -167,7 +145,7 @@ router.get('/patients/search/:hashId', auth, async (req, res) => {
 // @access  Private
 router.get('/doctors', auth, async (req, res) => {
   try {
-    const doctors = await User.find({ role: 'DOCTOR' }).select('name _id email walletAddress');
+    const doctors = await User.find({ role: 'DOCTOR', isVerified: true }).select('name _id specialty walletAddress');
     res.json(doctors);
   } catch (err) {
     console.error(err.message);
@@ -178,7 +156,7 @@ router.get('/doctors', auth, async (req, res) => {
 // @route   GET api/auth/patients
 // @desc    Get list of all patients
 // @access  Private
-router.get('/patients', auth, async (req, res) => {
+router.get('/patients', auth, roleCheck(['ADMIN', 'STAFF']), async (req, res) => {
   try {
     const patients = await User.find({ role: 'PATIENT' }).select('name _id email hashId walletAddress');
     res.json(patients);

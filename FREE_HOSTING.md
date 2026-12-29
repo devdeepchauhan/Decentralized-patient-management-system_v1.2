@@ -1,0 +1,119 @@
+# Host Vaidya on free tiers
+
+Use **one Render web service**, **one MongoDB Atlas Free cluster** and **Brevo SMTP on port 2525**. The current Dockerfile builds React and serves it through Express on the same HTTPS address. You can start with login, hospital search, verification and scheduling. The wallet feature needs a separate testnet deployment.
+
+This is a student project setup for fictional accounts and records. No public deployment has been made. Local users, appointments and wallet funds will not appear on the hosted site.
+
+## 1 Prepare a private repository
+
+Open the project root in VS Code and select **Terminal → New Terminal**. Use PowerShell with Node.js 22.13 or later in the 22 series. On a fresh checkout, install the server dependencies with `npm.cmd --prefix server ci` first.
+
+Rotate the owner password before publishing. Choose a unique password of at least 12 characters and at most 72 bytes. The prompt hides input and updates the local bcrypt hash. Keep the current owner email and name. Restart the local server when you want the new password to take effect there.
+
+```powershell
+npm.cmd --prefix server run owner
+git status --short
+git ls-files -- server/.env contracts/.env server/.local
+```
+
+The last command should print nothing. If Git reports an ownership problem, resolve it on your own trusted checkout before publishing. Review the changes in Source Control. Keep the source, the client, server and contracts lockfiles, Dockerfile, .dockerignore and contracts/contract-address.json. Exclude every private environment file, MongoDB data directory and key, wallet secret, real record and database dump. If any secrets were ever committed, rotate them and clean the history before sharing.
+
+Commit the reviewed files and use **Source Control → Publish Branch** or **Publish to GitHub → Private repository**. If a repository already exists, push to the branch you want Render to use. No local edits reach Render until you push them.
+
+## 2 Create or restore the hosted database
+
+1. Sign in to [MongoDB Atlas](https://cloud.mongodb.com/). Check your existing cluster first. Its previous hostname failed DNS lookup. Resume it if paused, or [create a Free cluster](https://www.mongodb.com/docs/atlas/tutorial/deploy-free-tier-cluster/). Avoid paid options such as Flex.
+2. Choose **M0** for the free tier. Create a database user with read and write access to the **vaidya** database only. Its password is separate from your Atlas login and Vaidya owner password.
+3. Choose **Connect → Drivers → Node.js**. Copy the full connection string. Replace its credentials with the database user's values, URL-encode special characters in the username and password, and specify `/vaidya` before the query string. Preserve the options supplied by Atlas.
+4. Keep the URI private. Add Render's outbound addresses after creating the service in step 4. Never use a laptop loopback address for the hosted database. Atlas may [pause an inactive free cluster](https://www.mongodb.com/docs/atlas/pause-terminate-cluster/) after 30 days.
+
+## 3 Configure code delivery
+
+[Render Free blocks SMTP ports 25, 465 and 587](https://render.com/docs/free). The laptop's Gmail configuration will fail the server's startup check there. Keep Gmail unchanged locally. Use the following settings only on the host.
+
+1. Create a [Brevo Free account](https://www.brevo.com/). Complete account activation and [verify a sender](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email). Use an address you control. With a free mailbox such as Gmail, [Brevo can temporarily replace the visible sender address](https://help.brevo.com/hc/en-us/articles/14925263522578-Comply-with-Gmail-Yahoo-and-Microsoft-s-requirements-for-email-senders). Check the inbox and spam folder before presenting.
+2. Open **SMTP & API → SMTP**. Copy the SMTP login and generate an **SMTP key**. The login may differ from the sender. See [Brevo SMTP credentials](https://help.brevo.com/hc/en-us/articles/7924908994450-Send-transactional-emails-using-Brevo-SMTP).
+3. Use [port 2525](https://help.brevo.com/hc/en-us/articles/10905415650322-Which-SMTP-port-should-I-use-Port-587-465-or-2525). Vaidya requires STARTTLS. A credential-free TLS connection succeeded from the development laptop. Confirm real delivery from your Render region before inviting users. No change to the owner recipient is needed.
+
+## 4 Create the Render web service
+
+In the [Render dashboard](https://dashboard.render.com/), select **New → Web Service**, authorize the private repository and select your branch. Use a **web service** because a static site cannot run Express, authenticate users or deliver codes.
+
+| Setting | Value |
+| --- | --- |
+| Runtime | Docker |
+| Root directory | Leave empty to use the repository root |
+| Dockerfile path | ./Dockerfile |
+| Instance | Free, one instance |
+| Region | A region close to Atlas and your audience |
+| Health check path | /healthz |
+| Build and start | Use the Dockerfile defaults. Let Render assign PORT. |
+
+See [Render web services](https://render.com/docs/web-services) and [Docker configuration](https://render.com/docs/docker). Add the following private variables in the service's **Environment** settings. Enter each value without shell quotes. Never use a VITE_ prefix for secrets.
+
+| Variable | Hosted value |
+| --- | --- |
+| NODE_ENV | production |
+| APP_ORIGIN | Exact public HTTPS origin, e.g. https://your-service.onrender.com without a trailing slash |
+| MONGO_URI | The Atlas Drivers URI from step 2 |
+| AUTH_SECRET | Generate a fresh secret from at least 32 random bytes. Use a different value from development. |
+| ADMIN_EMAIL | Your owner email from server/.env |
+| ADMIN_NAME | Your owner display name from server/.env |
+| ADMIN_PASSWORD_HASH | Entire bcrypt hash after rotation, including every dollar sign. Keep the plain password private. |
+| SMTP_HOST | smtp-relay.brevo.com |
+| SMTP_PORT | 2525 |
+| SMTP_EMAIL | Brevo SMTP login |
+| SMTP_PASSWORD | Brevo SMTP key |
+| FROM_EMAIL | Verified sender address |
+
+Use [server/.env.example](server/.env.example) as a checklist. The example uses Gmail, so substitute the hosted SMTP values above. To generate AUTH_SECRET locally, run `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` in a private terminal. Copy the output only into Render.
+
+If the final URL is unknown, create the service, then copy the actual URL Render assigns and correct APP_ORIGIN before testing. A first startup can fail while the database allowlist or origin is missing. Do not disable the checks to work around this.
+
+Open **Connect → Outbound** on the Render service. Copy all its [outbound IP ranges](https://render.com/docs/outbound-ip-addresses) into the [Atlas project IP access list](https://www.mongodb.com/docs/atlas/security/ip-access-list/). Keep the list narrow. Render's ranges can be shared by other services. Avoid opening access to the entire internet. If your region has no stable ranges, choose a region that provides them.
+
+Save settings and redeploy the latest commit. Check Logs for the listening-port message. Confirm the host's proxy configuration before setting TRUST_PROXY_HOPS. Without correct proxy handling, multiple users can share an IP rate limit. Never blindly trust client-supplied forwarding headers.
+
+## 5 Verify the public link
+
+Open the assigned HTTPS URL on your phone using mobile data. For example, if Render assigns `https://your-service.onrender.com`, the login page is `https://your-service.onrender.com/login`. Replace the example hostname with your own. Open the site a minute before your presentation so the free instance can wake up.
+
+| Check | Expected result |
+| --- | --- |
+| Open /healthz | HTTP 200 and OK. A database outage should return 503 if the process is running. |
+| Open /dashboard/admin in a private window | Redirect to /login. The API must deny unauthenticated access. |
+| Log in as owner | A code reaches the owner inbox. Enter it in the same browser within ten minutes. Refresh the dashboard, then log out and check access again. |
+| Register a fictional patient | Verify the code through a mailbox you control. The patient cannot open admin pages. |
+| Register a test doctor | Use a separate test email and a dedicated public test wallet address. Submit a fictional HTTPS credential link. Approve it as owner, then sign in again as doctor. |
+| Book on a phone | Use the verified doctor from the patient portal. The visit should survive reload and a service restart. Booking requires no wallet. |
+
+A fresh database has no hospital directory or doctors. The owner-only hospital API creates facilities. Linking doctors to facilities requires a separate trusted data setup. Use direct booking from the patient portal first.
+
+## 6 Optional wallet access from other devices
+
+The current browser build expects Hardhat chain 31337 on the laptop. It blocks local-chain connections from a public hostname. A phone's loopback address points to the phone. Never expose the development RPC server or upload the local chain keys.
+
+To show the wallet flow publicly, [Ethereum recommends Sepolia for application testing](https://ethereum.org/en/developers/docs/networks/). Use dedicated test wallets and obtain faucet ETH for both deployment and doctor writes. Faucet access and free RPC quotas vary. Public transactions expose addresses, timestamps and references. Use synthetic data only.
+
+Run these commands **on your development laptop in a separate deployment branch or checkout**. Set `SEPOLIA_RPC_URL` and `PRIVATE_KEY` only in the ignored `contracts/.env`. The key must belong to the dedicated test deployer. The deploy script overwrites contracts/contract-address.json.
+
+```powershell
+Set-Location contracts
+npm.cmd ci
+npm.cmd test -- --network hardhat
+npx.cmd hardhat run scripts/deploy.js --network sepolia
+$env:DOCTOR_ADDRESS = 'REPLACE_WITH_REGISTERED_PUBLIC_TEST_WALLET'
+npx.cmd hardhat run scripts/enroll.js --network sepolia
+```
+
+Confirm the generated chain ID is 11155111. Commit the public address JSON to the deployed branch and rebuild the service. Keep the local branch on 31337. Use a test patient who registered with a linked wallet so a doctor can add a report. Website approval and contract enrollment are separate. On a phone, use a wallet browser with Sepolia enabled. Confirm the connected address matches the registered doctor address before writing a fictional report.
+
+## Free plan limits and common failures
+
+- [Render Free](https://render.com/docs/free) sleeps after 15 minutes without incoming traffic. The workspace shares 750 free instance hours monthly. Files on the instance can disappear after a restart. Keep data in Atlas.
+- Check Render billing and usage limits. Extra bandwidth or build usage can lead to charges with a payment method, or service restrictions without one. Avoid paid disks, extra services and paid database tiers.
+- [Brevo Free](https://help.brevo.com/hc/en-us/articles/208580669-FAQs-What-are-the-limits-of-the-Free-plan) allows up to 300 emails per day. Sign-in codes and booking emails share the quota. A queued code can expire before it arrives.
+- **DNS lookup failed** — check Atlas cluster availability and the hostname in the current Drivers URI. **Database timeout** — recheck every Render outbound range. **SMTP verification failed** — check port 2525, activation, the SMTP login and key. Keep TLS enabled.
+- **403 on registration or login** — compare APP_ORIGIN with the address bar, including HTTPS and any custom domain. **429** — wait for the 15-minute window and check proxy handling. **No inbox message** — check the email provider's transaction log and spam folder.
+
+For a public presentation, use fictional records, test email addresses you control and a dedicated test blockchain. The free setup has no clinical compliance or uptime guarantee.

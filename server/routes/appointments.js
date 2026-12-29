@@ -1,17 +1,27 @@
 const express = require('express');
 const router = express.Router();
+const { escape } = require('validator');
 const Appointment = require('../models/Appointment');
 const User = require('../models/User');
 const sendEmail = require('../utils/sendEmail');
-const { auth, roleCheck } = require('../middleware/auth');
+const { auth, roleCheck, verifiedCheck } = require('../middleware/auth');
 
 // @route   POST api/appointments
 // @desc    Create an appointment
-// @access  Private (Patient)
-router.post('/', [auth, roleCheck(['PATIENT'])], async (req, res) => {
+// @access  Private (Patient or staff)
+router.post('/', [auth, roleCheck(['PATIENT', 'STAFF'])], async (req, res) => {
   try {
     const { doctorId, date, notes } = req.body;
-    const patientId = req.user.id;
+    const patientId = req.user.role === 'STAFF' ? req.body.patientId : req.user.id;
+    if (![doctorId, patientId].every(id => typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id)) ||
+        typeof date !== 'string' || !(Date.parse(date) > Date.now())) {
+      return res.status(400).json({ msg: 'Select a doctor, patient and future appointment time.' });
+    }
+    const [doctor, patient] = await Promise.all([
+      User.exists({ _id: doctorId, role: 'DOCTOR', isVerified: true }),
+      User.exists({ _id: patientId, role: 'PATIENT' })
+    ]);
+    if (!doctor || !patient) return res.status(400).json({ msg: 'Doctor or patient unavailable.' });
 
     const newAppointment = new Appointment({
       patientId,
@@ -30,7 +40,7 @@ router.post('/', [auth, roleCheck(['PATIENT'])], async (req, res) => {
     await sendEmail({
       email: appointment.patientId.email,
       subject: 'Appointment Confirmation & Reminder',
-      html: `<p>Dear ${appointment.patientId.name},</p><p>Your appointment with Dr. ${appointment.doctorId.name} is scheduled for <b>${new Date(date).toLocaleString()}</b>.</p><p>Notes: ${notes || 'None'}</p>`
+      html: `<p>Dear ${escape(appointment.patientId.name)},</p><p>Your appointment with Dr. ${escape(appointment.doctorId.name)} is scheduled for <b>${new Date(date).toLocaleString()}</b>.</p>`
     });
 
     res.json(appointment);
@@ -43,7 +53,7 @@ router.post('/', [auth, roleCheck(['PATIENT'])], async (req, res) => {
 // @route   GET api/appointments
 // @desc    Get all appointments
 // @access  Private
-router.get('/', auth, async (req, res) => {
+router.get('/', auth, verifiedCheck, async (req, res) => {
   try {
     let query = {};
     if (req.user.role === 'DOCTOR') {
@@ -67,7 +77,7 @@ router.get('/', auth, async (req, res) => {
 // @route   PUT api/appointments/:id/status
 // @desc    Update appointment status
 // @access  Private (Doctor, Admin)
-router.put('/:id/status', auth, async (req, res) => {
+router.put('/:id/status', auth, verifiedCheck, async (req, res) => {
   try {
     if (!['DOCTOR', 'ADMIN', 'STAFF', 'NURSE'].includes(req.user.role)) {
       return res.status(403).json({ msg: 'Not authorized' });
@@ -98,7 +108,7 @@ router.put('/:id/status', auth, async (req, res) => {
 // @route   PUT api/appointments/:id/vitals
 // @desc    Update appointment vitals (appended to notes)
 // @access  Private (Nurse, Doctor, Staff, Admin)
-router.put('/:id/vitals', auth, async (req, res) => {
+router.put('/:id/vitals', auth, verifiedCheck, async (req, res) => {
   try {
     if (!['DOCTOR', 'ADMIN', 'STAFF', 'NURSE'].includes(req.user.role)) {
       return res.status(403).json({ msg: 'Not authorized' });
@@ -108,6 +118,9 @@ router.put('/:id/vitals', auth, async (req, res) => {
     let appointment = await Appointment.findById(req.params.id);
     if (!appointment) return res.status(404).json({ msg: 'Appointment not found' });
 
+    if (req.user.role === 'DOCTOR' && String(appointment.doctorId) !== req.user.id) {
+      return res.status(403).json({ msg: 'Not authorized for this appointment' });
+    }
     appointment.notes = (appointment.notes ? appointment.notes + '\n\n' : '') + `[VITALS]: ${vitals}`;
     await appointment.save();
 

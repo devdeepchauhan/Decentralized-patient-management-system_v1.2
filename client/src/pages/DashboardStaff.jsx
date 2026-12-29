@@ -1,5 +1,5 @@
 import React, { useContext, useState, useEffect } from 'react';
-import { AuthContext } from '../context/AuthContext';
+import { AuthContext } from '../context/contexts';
 import { Calendar as CalendarIcon, Users, CheckCircle, LogOut } from 'lucide-react';
 import {
   Chart as ChartJS,
@@ -26,39 +26,42 @@ ChartJS.register(
 );
 
 const DashboardStaff = () => {
-    const { user, logout, api } = useContext(AuthContext);
+    const { logout, api } = useContext(AuthContext);
     const [appointments, setAppointments] = useState([]);
     const [doctors, setDoctors] = useState([]);
     const [patients, setPatients] = useState([]);
     const [form, setForm] = useState({ patientId: '', doctorId: '', date: '', notes: '' });
     const [activeView, setActiveView] = useState('dashboard');
 
+    const [revision, refresh] = React.useReducer(n => n + 1, 0);
     useEffect(() => {
-        fetchData();
-    }, []);
-
-    const fetchData = async () => {
-        try {
-            const [appRes, docRes, patRes] = await Promise.all([
-                api.get('/appointments'),
-                api.get('/auth/doctors'),
-                api.get('/auth/patients'),
-            ]);
-            setAppointments(appRes.data);
-            setDoctors(docRes.data);
-            setPatients(patRes.data);
-        } catch (err) {
-            console.error(err);
-        }
-    };
+      const controller = new AbortController();
+      const options = { signal: controller.signal };
+      async function load() {
+          try {
+              const [appRes, docRes, patRes] = await Promise.all([
+                  api.get('/appointments', options),
+                  api.get('/auth/doctors', options),
+                  api.get('/auth/patients', options),
+              ]);
+              setAppointments(appRes.data);
+              setDoctors(docRes.data);
+              setPatients(patRes.data);
+          } catch (err) {
+              if (!controller.signal.aborted) console.error(err);
+          }
+      }
+      load();
+      return () => controller.abort();
+    }, [api, revision]);
 
     const handleSchedule = async (e) => {
         e.preventDefault();
         try {
-            await api.post('/appointments', form);
+            await api.post('/appointments', { ...form, date: new Date(form.date).toISOString() });
             setForm({ patientId: '', doctorId: '', date: '', notes: '' });
-            fetchData();
-        } catch (err) {
+            refresh();
+        } catch {
             alert('Failed to schedule appointment');
         }
     };
@@ -66,7 +69,7 @@ const DashboardStaff = () => {
     const handleStatus = async (id, status) => {
         try {
             await api.put(`/appointments/${id}/status`, { status });
-            fetchData();
+            refresh();
         } catch (err) {
             console.error(err);
         }
@@ -94,27 +97,25 @@ const DashboardStaff = () => {
     };
 
     return (
-        <div className="flex h-screen bg-slate-50">
+        <div className="portal flex flex-col lg:flex-row lg:h-dvh bg-slate-50 dark:bg-slate-900">
         {/* Sidebar */}
-        <div className="w-64 bg-slate-800 text-white shadow-lg flex flex-col">
+        <div className="portal-nav lg:w-64 shrink-0 lg:overflow-y-auto bg-slate-800 text-white shadow-lg flex flex-col">
             <div className="p-6">
             <h2 className="text-2xl font-bold border-b border-slate-700 pb-4 text-blue-400">Staff Portal</h2>
             </div>
-            <div className="flex-1 px-4 space-y-2 mt-4">
-               <div 
-                 onClick={() => setActiveView('dashboard')}
-                 className={`p-3 rounded-lg flex items-center cursor-pointer transition-colors ${activeView === 'dashboard' ? 'bg-blue-600 text-white' : 'hover:bg-slate-700 text-slate-300'}`}
+            <div className="portal-actions flex-1 px-4 space-y-2">
+               <button onClick={() => setActiveView('dashboard')}
+                 className={`w-full p-3 rounded-lg flex items-center cursor-pointer transition-colors ${activeView === 'dashboard' ? 'bg-blue-600 text-white' : 'hover:bg-slate-700 text-slate-300'}`}
                >
                  <CalendarIcon className="mr-2 w-5 h-5"/> Scheduler
-               </div>
-               <div 
-                 onClick={() => setActiveView('patients')}
-                 className={`p-3 rounded-lg flex items-center cursor-pointer transition-colors ${activeView === 'patients' ? 'bg-blue-600 text-white' : 'hover:bg-slate-700 text-slate-300'}`}
+               </button>
+               <button onClick={() => setActiveView('patients')}
+                 className={`w-full p-3 rounded-lg flex items-center cursor-pointer transition-colors ${activeView === 'patients' ? 'bg-blue-600 text-white' : 'hover:bg-slate-700 text-slate-300'}`}
                >
                  <Users className="mr-2 w-5 h-5"/> Patients List
-               </div>
+               </button>
             </div>
-            <div className="p-4 border-t border-slate-700">
+            <div className="portal-footer p-4 border-t border-slate-700">
             <button onClick={logout} className="flex items-center text-red-400 hover:text-red-300">
                 <LogOut className="mr-2 w-5 h-5"/> Logout
             </button>
@@ -122,9 +123,9 @@ const DashboardStaff = () => {
         </div>
 
         {/* Main content */}
-        <div className="flex-1 overflow-auto p-10 flex flex-col space-y-8">
+        <div className="portal-main min-w-0 flex-1 lg:overflow-auto p-4 sm:p-7 lg:p-10 space-y-8">
             <div className="flex justify-between items-center">
-                <h1 className="text-3xl font-bold text-slate-800">Hospital Staff Dashboard</h1>
+                <h1 className="text-3xl font-bold text-slate-800 dark:text-slate-100">Hospital Staff Dashboard</h1>
             </div>
             
             {activeView === 'dashboard' ? (
@@ -160,17 +161,17 @@ const DashboardStaff = () => {
                     </div>
 
                     {/* Dashboard Chart & List */}
-                    <div className="lg:col-span-2 space-y-8">
+                    <div className="min-w-0 lg:col-span-2 space-y-8">
                         <div className="card">
-                            <h2 className="text-xl font-bold mb-4 text-slate-800">Weekly Appointments Overview</h2>
-                            <div className="h-48 w-full">
+                            <h2 className="text-xl font-bold mb-4 text-slate-800 dark:text-slate-100">Weekly Appointments Overview</h2>
+                            <div className="relative h-48 w-full min-w-0 [&_canvas]:max-w-full">
                                <Bar data={chartData} options={{ maintainAspectRatio: false, responsive: true }} />
                             </div>
                         </div>
 
                         <div className="card overflow-hidden p-0">
                             <div className="p-6 border-b">
-                                <h2 className="text-xl font-bold text-slate-800">Recent Appointments</h2>
+                                <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Recent Appointments</h2>
                             </div>
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left border-collapse">
@@ -219,7 +220,7 @@ const DashboardStaff = () => {
             ) : (
                 <div className="card w-full shadow-lg border border-slate-100 rounded-xl bg-white overflow-hidden p-0">
                     <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
-                        <h2 className="text-2xl font-bold text-slate-800 flex items-center">
+                        <h2 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center">
                             <Users className="mr-3 text-blue-600 w-6 h-6" /> Patient Directory
                         </h2>
                     </div>
@@ -234,7 +235,7 @@ const DashboardStaff = () => {
                             <tbody className="divide-y divide-slate-100">
                                 {patients.length > 0 ? patients.map(patient => (
                                     <tr key={patient._id} className="hover:bg-blue-50/50 transition-colors">
-                                        <td className="p-5 text-slate-800 font-medium">
+                                        <td className="p-5 text-slate-800 dark:text-slate-100 font-medium">
                                             <div className="flex items-center">
                                                 <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center mr-3 font-bold text-xs">
                                                     {patient.name.charAt(0).toUpperCase()}

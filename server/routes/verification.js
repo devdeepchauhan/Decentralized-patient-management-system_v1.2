@@ -10,6 +10,11 @@ const { auth, roleCheck } = require('../middleware/auth');
 router.post('/', [auth, roleCheck(['DOCTOR', 'NURSE'])], async (req, res) => {
   try {
     const { documents } = req.body;
+    if (!Array.isArray(documents) || !documents.length || documents.length > 10 ||
+        documents.some(doc => typeof doc?.title !== 'string' || !doc.title.trim() ||
+          typeof doc.url !== 'string' || !/^https:\/\//i.test(doc.url) || !URL.canParse(doc.url))) {
+      return res.status(400).json({ msg: 'Provide a title and HTTPS link for each document.' });
+    }
     
     // Check if pending request exists
     let existingRequest = await VerificationRequest.findOne({ userId: req.user.id, status: 'Pending' });

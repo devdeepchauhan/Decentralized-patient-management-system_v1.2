@@ -6,6 +6,7 @@
   "scripts": {
     "test": "hardhat test",
     "compile": "hardhat compile",
+    "start:local": "hardhat compile && hardhat --config hardhat.local.js node --hostname 127.0.0.1 --port 8545",
     "node": "hardhat node",
     "deploy:local": "hardhat run scripts/deploy.js --network localhost"
   },

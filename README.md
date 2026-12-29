@@ -1,68 +1,29 @@
-# Decentralized Patient Management System (DPMS)
+# Vaidya
 
-A fully working decentralized web application with frontend, backend, and blockchain integration for secure, immutable medical records.
+Vaidya is a React and Express application for appointments, professional verification and patient reports. The server serves the built web app and the API from one origin. It requires a persistent MongoDB database and an authenticated SMTP sender.
 
-![DPMS Logo Theme](client/public/logo.svg)
+**[Run locally](QUICKSTART.md)** · **[Host on free tiers](FREE_HOSTING.md)** · [Test results](TEST_REPORT.md)
 
-## Project Overview
+## Project documentation
 
-The DPMS uses a hybrid Web2/Web3 architecture to solve healthcare data interoperability, security, and privacy issues.
-1. **Frontend (React/Vite)**: Clean, user-friendly portal for Doctors, Patients, and Staff.
-2. **Backend (Node.js/Express + MongoDB)**: Handles off-chain relational data such as identities, role-based login (JWT), and appointment schedules.
-3. **Smart Contracts (Solidity/Hardhat)**: Ensures that critical medical reports, once uploaded, are cryptographically verifiable and immutable.
-4. **IPFS (Simulated/Pinata)**: Distributed storage layer preventing central points of failure for the large clinical documents.
+- [Software requirements](Vadiya_SRS.md) and [editable Word specification](Vaidya_SRS.docx)
+- [User activity](Vadiya_Activity_Diagram.md), [system components](Vadiya_Component_Diagram.md) and [class diagram](Vadiya_Class_Diagram.md)
 
-## How Blockchain Ensures Data Integrity
+The Markdown files contain the current Mermaid diagrams and link to PNG exports. Use those sources when updating the diagrams. The older `generate_component_diagram.js` script contains a previous design.
 
-In traditional systems, a doctor or malicious actor could retroactively edit a medical database without leaving a trace. DPMS utilizes Ethereum Smart Contracts where each added `Record` forms a permanent, tamper-proof transaction. 
-When a report is created, the system pins the raw medical data to **IPFS**, generating a unique CID (Content Identifier) string. This CID is appended strictly via the `addRecord` smart contract function alongside a cryptographic `RecordHash`, timestamp, and the Doctor's wallet address. Once confirmed in a block, these attributes cannot be overwritten due to the immutable nature of the blockchain ledger. Altering even a single comma in the IPFS document would yield a completely different hash, immediately alerting users of tampering.
+For laptop testing, run `npm.cmd --prefix server run start:local` after the first build and mail setup. For optional wallet tests, run `npm.cmd --prefix contracts run start:local` in another terminal. Hosted sign-in requires persistent MongoDB and a working SMTP connection. The free hosting guide explains the port change from local Gmail.
 
-## How Hash Codes Allow Secure Retrieval
+## Access
 
-A patient registers via the Web2 portal, generating a unique `Hash ID` (derived via SHA-256 of their email+salt). Traditional PII (Personal Identifiable Information) is kept strictly off-chain on the secure MongoDB layer. 
-The Web3 Smart Contract only knows "Wallet A appended IPFS Hash to Wallet B". When a Doctor needs to append a new report, they exclusively search the patient by their `Hash ID`. This retrieves the patient's public Ethereum Wallet address, allowing the Doctor to submit the transaction to the proper wallet mapping without ever recording the patient's name or SSN directly on the transparent blockchain. The patient then uses their wallet signature to authenticate reads from the contract, maintaining privacy.
+- Patients, doctors and nurses register through the website. A six-digit email code completes registration. A password and fresh email code are required on subsequent sign-ins.
+- Staff accounts are managed separately. Doctors and nurses require professional approval before clinical access.
+- The sole website owner uses the normal login page. Owner credentials live in server settings. No database user can obtain administrator access through a role field. A change to the owner email or password hash invalidates existing owner sessions.
+- The browser receives an HttpOnly session cookie. The API checks the session and current role on each protected request. Signing out revokes the session.
 
-## How Doctors Interact with Smart Contracts
+## Data and deployment limits
 
-1. The Doctor connects their MetaMask or local node wallet.
-2. They input the Patient's Hash ID to retrieve their target Wallet Address.
-3. They fill out the diagnosis/prescription.
-4. The frontend asynchronously uploads this text to IPFS.
-5. `ethers.js` prompts the Doctor to sign a transaction invoking `addRecord()` on the deployed `MedicalRecords` contract.
-6. The Doctor pays gas, and the transaction is finalized onto the Ethereum testnet.
+Appointments work without a wallet. The optional wallet flow requires an updated contract on a network reachable by the wallet. The contract deployer controls enrollment on that network independently of the website administrator.
 
-## Quick Start & Local Development Setup
+The report API stores text in MongoDB with access checks for the author and intended patient. The app generates random blockchain references. They cannot verify the integrity of a document. Wallet addresses, timestamps and references on public networks are public. The app has no end-to-end document encryption.
 
-### 1. Blockchain (Hardhat)
-```bash
-cd contracts
-npm install
-# Start local node
-npx hardhat node
-# Keep that terminal open, open a new one:
-npx hardhat run scripts/deploy.js --network localhost
-```
-*(The deployed address is automatically saved to `contracts/contract-address.json` for the frontend)*
-
-### 2. Backend Server
-```bash
-cd server
-npm install
-npm run dev
-```
-*(Runs on `http://localhost:5000`)*
-
-### 3. Frontend Application
-```bash
-cd client
-npm install
-npm run dev
-```
-*(Runs on Vite's default port, e.g., `http://localhost:5173`)*
-
-## Docker Strategy (Future Scaling)
-
-To containerize the application for production, you would:
-1. Wrap the **Node.js Server** and **React App (Nginx Build)** in separate `Dockerfile`s.
-2. Create a `docker-compose.yml` that links an isolated `mongo:latest` instance to the Node Backend.
-3. Provision the Smart Contract strictly to an Ethereum Testnet (Sepolia/Goerli) via Infura or Alchemy RPC URLs configured in environment variables, removing the need to dockerize a full blockchain node.
+Use synthetic data. Hosting preparation and functional tests do not establish readiness for real patient data. Review privacy, staff access, auditing, backups and incident response before handling such data.

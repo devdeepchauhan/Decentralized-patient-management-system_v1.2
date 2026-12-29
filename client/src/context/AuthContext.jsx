@@ -1,94 +1,61 @@
-import React, { createContext, useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import axios from 'axios';
+import { AuthContext } from './contexts';
 
-export const AuthContext = createContext();
+const api = axios.create({
+  baseURL: '/api', timeout: 35000, headers: { 'X-Vaidya-Client': 'web' }
+});
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  // Configure axios to use our API base URL (can be proxy in vite)
-  const api = axios.create({
-    baseURL: 'http://localhost:5000/api'
-  });
-
-  // Attach token
-  api.interceptors.request.use(
-    (config) => {
-      const token = localStorage.getItem('token');
-      if (token) {
-        config.headers['x-auth-token'] = token;
-      }
-      return config;
-    },
-    (error) => Promise.reject(error)
-  );
+  const [warning, setWarning] = useState('');
 
   useEffect(() => {
-    const loadUser = async () => {
-      const token = localStorage.getItem('token');
-      if (!token) {
-        setLoading(false);
-        return;
-      }
-
-      try {
-        const res = await api.get('/auth/user');
-        setUser(res.data);
-      } catch (err) {
-        console.error(err);
-        localStorage.removeItem('token');
-      } finally {
-        setLoading(false);
-      }
+    const controller = new AbortController();
+    localStorage.removeItem('token'); // clear tokens from older versions
+    const interceptor = api.interceptors.response.use(undefined, error => {
+      if (error.response?.status === 401 && !['/auth/login', '/auth/user'].includes(error.config.url)) setUser(null);
+      return Promise.reject(error);
+    });
+    api.get('/auth/user', { signal: controller.signal })
+      .then(({ data }) => setUser(data?.role ? data : null))
+      .catch(error => {
+        if (!controller.signal.aborted && error.response?.status !== 401) {
+          setWarning('Could not reach the server. Refresh to retry.');
+        }
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => {
+      controller.abort();
+      api.interceptors.response.eject(interceptor);
     };
-
-    loadUser();
   }, []);
 
-  const login = async (email, password) => {
-    try {
-      setError(null);
-      const res = await api.post('/auth/login', { email, password });
-      return res.data; // e.g. { requireOtp: true, email }
-    } catch (err) {
-      setError(err.response?.data?.msg || 'Login failed');
-      throw err;
-    }
-  };
-
-  const register = async (userData) => {
-    try {
-      setError(null);
-      const res = await api.post('/auth/register', userData);
-      return res.data;
-    } catch (err) {
-      setError(err.response?.data?.msg || 'Registration failed');
-      throw err;
-    }
-  };
+  const login = async (email, password) => (await api.post('/auth/login', { email, password })).data;
+  const register = async details => (await api.post('/auth/register', details)).data;
 
   const verifyOtp = async (email, otp) => {
-    try {
-      setError(null);
-      const res = await api.post('/auth/verify-otp', { email, otp });
-      localStorage.setItem('token', res.data.token);
-      setUser(res.data.user);
-      return res.data.user;
-    } catch (err) {
-      setError(err.response?.data?.msg || 'OTP Verification failed');
-      throw err;
-    }
+    const { data } = await api.post('/auth/verify-otp', { email, otp });
+    setWarning('');
+    setUser(data.user);
   };
 
-  const logout = () => {
-    localStorage.removeItem('token');
-    setUser(null);
+  const logout = async () => {
+    try {
+      await api.post('/auth/logout', {});
+      setUser(null);
+      setWarning('');
+    } catch {
+      setWarning('Sign-out failed. Check your connection and try again.');
+    }
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, login, register, verifyOtp, logout, api }}>
+    <AuthContext.Provider value={{ user, loading, login, register, verifyOtp, logout, api }}>
+      {warning && <div role="alert" className="fixed top-0 inset-x-0 z-[110] bg-amber-100 text-amber-950 text-center p-2">
+        {warning} <button onClick={() => setWarning('')} className="font-bold ml-2">Dismiss</button>
+      </div>}
       {children}
     </AuthContext.Provider>
   );

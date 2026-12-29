@@ -1,5 +1,5 @@
 import React, { useState, useContext, useEffect } from 'react';
-import { AuthContext } from '../context/AuthContext';
+import { AuthContext } from '../context/contexts';
 import { UserCheck, UploadCloud, AlertCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
@@ -41,13 +41,12 @@ const Verification = () => {
 
   const handleLogout = () => {
     logout();
-    navigate('/login');
   };
 
   if (user?.isVerified) {
     return (
       <div className="p-8 text-center bg-green-50 text-green-700 min-h-[calc(100vh-64px)] relative">
-        <div className="absolute top-4 right-4 flex gap-4">
+        <div className="flex flex-wrap justify-center gap-2">
           <button onClick={() => navigate('/')} className="text-green-800 hover:text-green-900 font-bold px-4 py-2 bg-green-100 rounded-lg">
             Back to Home
           </button>
@@ -66,8 +65,8 @@ const Verification = () => {
   }
 
   return (
-    <div className="min-h-[calc(100vh-64px)] bg-slate-50 relative flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="absolute top-6 right-6 flex items-center gap-4">
+    <div className="min-h-[calc(100vh-64px)] bg-slate-50 text-slate-900 relative flex flex-col justify-center py-6 px-3 sm:px-6 lg:px-8">
+      <div className="mb-6 flex flex-wrap justify-center items-center gap-2">
         <button onClick={() => navigate('/')} className="flex items-center gap-2 text-slate-500 hover:text-slate-800 font-bold bg-white px-4 py-2 rounded-xl border border-slate-200 shadow-sm transition-all">
           &larr; Back to Home
         </button>

@@ -1,6 +1,6 @@
 import React, { useState, useContext, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { AuthContext } from '../context/AuthContext';
+import { AuthContext } from '../context/contexts';
 import { ShieldCheck } from 'lucide-react';
 
 const Login = () => {
@@ -9,25 +9,21 @@ const Login = () => {
   const [emailForOtp, setEmailForOtp] = useState('');
   const [otp, setOtp] = useState('');
   
+  const location = useLocation();
+  const role = new URLSearchParams(location.search).get('role');
+  const [busy, setBusy] = useState(false);
   const [formData, setFormData] = useState({
-    name: '', email: '', password: '', role: 'PATIENT', walletAddress: ''
+    name: '', email: '', password: '', role: ['DOCTOR','NURSE'].includes(role) ? role : 'PATIENT', walletAddress: ''
   });
   
-  const { login, register, verifyOtp, user, error: authError } = useContext(AuthContext);
+  const { login, register, verifyOtp, user, loading } = useContext(AuthContext);
   const navigate = useNavigate();
-  const location = useLocation();
   const [localError, setLocalError] = useState('');
 
-  useEffect(() => {
-    // Check url params for role preset
-    const params = new URLSearchParams(location.search);
-    const roleParam = params.get('role');
-    if (roleParam) setFormData(prev => ({ ...prev, role: roleParam }));
-  }, [location]);
 
   useEffect(() => {
     if (user && user.role) {
-      navigate(`/dashboard/${user.role.toLowerCase()}`);
+      navigate(`/dashboard/${user.role.toLowerCase()}`, { replace: true });
     }
   }, [user, navigate]);
 
@@ -37,6 +33,8 @@ const Login = () => {
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setLocalError('');
     try {
       let res;
@@ -46,26 +44,34 @@ const Login = () => {
         res = await login(formData.email, formData.password);
       }
       if (res?.requireOtp) {
+        setFormData(previous => ({ ...previous, password: '' }));
         setRequireOtp(true);
         setEmailForOtp(res.email);
       }
     } catch (err) {
-      console.error(err);
+      setLocalError(err.response?.data?.msg || 'Could not reach the server. Try again.');
+    } finally {
+      setBusy(false);
     }
   };
 
   const handleOtpSubmit = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setLocalError('');
     try {
       await verifyOtp(emailForOtp, otp);
     } catch (err) {
-      console.error(err);
-      setLocalError('Invalid OTP');
+      setOtp('');
+      setLocalError(err.response?.data?.msg || 'Could not verify the code. Try again.');
+    } finally {
+      setBusy(false);
     }
   };
 
-  const error = authError || localError;
+  const error = localError;
+  if (loading) return <p role="status" className="p-8">Checking session…</p>;
 
   return (
     <div className="relative flex-grow flex items-center justify-center min-h-[calc(100vh-64px)] overflow-hidden bg-slate-900 py-12 px-4 sm:px-6 lg:px-8">
@@ -85,7 +91,7 @@ const Login = () => {
           &larr; Back to Home
         </button>
 
-        <div className="w-full space-y-8 bg-white/10 backdrop-blur-xl p-10 rounded-3xl shadow-[0_8px_32px_0_rgba(0,0,0,0.3)] border border-white/20">
+        <div className="w-full space-y-8 bg-white/10 backdrop-blur-xl p-5 sm:p-10 rounded-3xl shadow-[0_8px_32px_0_rgba(0,0,0,0.3)] border border-white/20">
         <div className="text-center">
           <div className="mx-auto h-16 w-16 bg-gradient-to-tr from-blue-500 to-purple-500 rounded-2xl flex items-center justify-center text-white mb-6 shadow-lg transform rotate-45 transition-transform hover:rotate-90 duration-500">
             <ShieldCheck className="h-8 w-8 -rotate-45" />
@@ -94,11 +100,11 @@ const Login = () => {
             {requireOtp ? 'Verification required' : isRegister ? 'Join the Network' : 'Welcome Back'}
           </h2>
           <p className="mt-3 text-sm text-blue-100/80">
-            {requireOtp ? 'Please enter the 6-digit OTP sent to your email.' : 'Vadiya – Your Path to Better Health'}
+            {requireOtp ? 'Enter the six-digit code sent to your email. It expires in ten minutes.' : 'Vaidya – Your Path to Better Health'}
           </p>
         </div>
         
-        {error && <div className="bg-red-500/10 border border-red-500/50 text-red-200 p-3 rounded-lg text-sm text-center backdrop-blur-sm">{error}</div>}
+        {error && <div role="alert" className="bg-red-500/10 border border-red-500/50 text-red-200 p-3 rounded-lg text-sm text-center backdrop-blur-sm">{error}</div>}
 
         {!requireOtp && (
           <div className="flex bg-white/5 rounded-xl p-1 mt-6 border border-white/10">
@@ -144,19 +150,18 @@ const Login = () => {
                     >
                       <option value="PATIENT" className="text-white bg-slate-800">Patient</option>
                       <option value="DOCTOR" className="text-white bg-slate-800">Doctor</option>
-                      <option value="STAFF" className="text-white bg-slate-800">Staff</option>
                       <option value="NURSE" className="text-white bg-slate-800">Nurse</option>
-                      <option value="ADMIN" className="text-white bg-slate-800">Admin</option>
                     </select>
                   </div>
-                  {formData.role !== 'STAFF' && formData.role !== 'NURSE' && formData.role !== 'ADMIN' && (
+                  {formData.role !== 'NURSE' && (
                     <div className="relative">
                       <input
                         name="walletAddress"
                         type="text"
                         required={formData.role === 'DOCTOR'}
                         className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-blue-100/50 focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-transparent transition-all"
-                        placeholder="Ethereum Wallet Address (0x...)"
+                        pattern="0x[a-fA-F0-9]{40}" autoCapitalize="none" spellCheck={false}
+                        placeholder={formData.role === 'PATIENT' ? 'Wallet address (optional)' : 'Wallet address (0x...)'}
                         value={formData.walletAddress}
                         onChange={handleChange}
                       />
@@ -166,7 +171,7 @@ const Login = () => {
               )}
               <div className="relative">
                 <input
-                  name="email"
+                  name="email" autoComplete="email" autoCapitalize="none"
                   type="email"
                   required
                   className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-blue-100/50 focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-transparent transition-all"
@@ -177,11 +182,11 @@ const Login = () => {
               </div>
               <div className="relative">
                 <input
-                  name="password"
+                  name="password" minLength={isRegister ? 12 : undefined} autoComplete={isRegister ? 'new-password' : 'current-password'}
                   type="password"
                   required
                   className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-blue-100/50 focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:border-transparent transition-all"
-                  placeholder="Password"
+                  placeholder={isRegister ? 'Password (12+ characters)' : 'Password'}
                   value={formData.password}
                   onChange={handleChange}
                 />
@@ -189,8 +194,8 @@ const Login = () => {
             </div>
 
             <div>
-              <button type="submit" className="w-full bg-gradient-to-r from-blue-500 hover:from-blue-600 to-purple-600 hover:to-purple-700 text-white font-bold py-3 px-4 rounded-xl shadow-lg transform transition-all hover:scale-[1.02] active:scale-[0.98]">
-                {isRegister ? 'Create Account' : 'Login'}
+              <button type="submit" disabled={busy} className="w-full bg-gradient-to-r from-blue-500 hover:from-blue-600 to-purple-600 hover:to-purple-700 text-white font-bold py-3 px-4 rounded-xl shadow-lg transform transition-all hover:scale-[1.02] active:scale-[0.98]">
+                {busy ? 'Please wait…' : isRegister ? 'Create Account' : 'Login'}
               </button>
             </div>
           </form>
@@ -199,7 +204,7 @@ const Login = () => {
             <div className="space-y-4">
               <div className="relative">
                 <input
-                  name="otp"
+                  name="otp" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" aria-label="Verification code"
                   type="text"
                   required
                   maxLength="6"
@@ -211,10 +216,14 @@ const Login = () => {
               </div>
             </div>
             <div>
-              <button type="submit" className="w-full bg-gradient-to-r from-blue-500 hover:from-blue-600 to-purple-600 hover:to-purple-700 text-white font-bold py-3 px-4 rounded-xl shadow-lg transform transition-all hover:scale-[1.02] active:scale-[0.98]">
-                Verify & Continue
+              <button type="submit" disabled={busy} className="w-full bg-gradient-to-r from-blue-500 hover:from-blue-600 to-purple-600 hover:to-purple-700 text-white font-bold py-3 px-4 rounded-xl shadow-lg transform transition-all hover:scale-[1.02] active:scale-[0.98]">
+                {busy ? 'Verifying…' : 'Verify & Continue'}
               </button>
             </div>
+            <button type="button" disabled={busy} className="text-white w-full underline"
+              onClick={() => { setOtp(''); setRequireOtp(false); setLocalError(''); }}>
+              Go back to request a new code
+            </button>
           </form>
         )}
       </div>
@@ -224,4 +233,3 @@ const Login = () => {
 };
 
 export default Login;
-

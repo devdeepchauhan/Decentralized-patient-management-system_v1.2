@@ -1,31 +1,30 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { AuthContext } from '../context/AuthContext';
+import { AuthContext } from '../context/contexts';
 import { Calendar, User, Activity, AlertCircle, HeartPulse, X, LogOut } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 
 const DashboardNurse = () => {
   const { api, logout } = useContext(AuthContext);
-  const navigate = useNavigate();
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [vitalModal, setVitalModal] = useState({ open: false, appointmentId: null, text: '' });
 
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      const res = await api.get('/appointments');
-      setAppointments(res.data);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  const [revision, refresh] = React.useReducer(n => n + 1, 0);
   useEffect(() => {
-    fetchData();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api]);
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    async function load() {
+      try {
+        const res = await api.get('/appointments', options);
+        setAppointments(res.data);
+      } catch (err) {
+        if (!controller.signal.aborted) console.error(err);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [api, revision]);
 
   const handleUpdateVitals = async (e) => {
     e.preventDefault();
@@ -33,7 +32,7 @@ const DashboardNurse = () => {
       await api.put(`/appointments/${vitalModal.appointmentId}/vitals`, { vitals: vitalModal.text });
       alert('Vitals updated successfully!');
       setVitalModal({ open: false, appointmentId: null, text: '' });
-      fetchData();
+      refresh();
     } catch (err) {
       console.error(err);
       alert('Failed to update vitals.');
@@ -41,7 +40,7 @@ const DashboardNurse = () => {
   };
 
   return (
-    <div className="min-h-[calc(100vh-64px)] p-6 sm:p-10 bg-slate-50 dark:bg-slate-900 transition-colors duration-300">
+    <div className="min-h-[calc(100vh-64px)] p-3 sm:p-10 bg-slate-50 dark:bg-slate-900 transition-colors duration-300">
       <div className="max-w-6xl mx-auto space-y-8">
         
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -56,7 +55,7 @@ const DashboardNurse = () => {
           </div>
           
           <button 
-             onClick={() => { logout(); navigate('/login'); }} 
+             onClick={logout}
              className="flex items-center gap-2 px-5 py-2.5 bg-red-50 hover:bg-red-100 dark:bg-red-500/10 dark:hover:bg-red-500/20 border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 rounded-xl font-bold transition-all shadow-sm"
           >
              <LogOut className="w-5 h-5" /> Logout
@@ -64,7 +63,7 @@ const DashboardNurse = () => {
         </div>
 
         <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-lg border border-slate-100 dark:border-slate-700/60 overflow-hidden">
-          <div className="px-8 py-6 border-b border-slate-100 dark:border-slate-700/60 bg-slate-50/50 dark:bg-slate-800/50 flex items-center justify-between">
+          <div className="px-4 sm:px-8 py-6 flex-wrap gap-2 border-b border-slate-100 dark:border-slate-700/60 bg-slate-50/50 dark:bg-slate-800/50 flex items-center justify-between">
             <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-3">
               <Calendar className="w-6 h-6 text-blue-500" /> Authorized Schedule
             </h2>
@@ -73,7 +72,7 @@ const DashboardNurse = () => {
             </span>
           </div>
 
-          <div className="p-8">
+          <div className="p-3 sm:p-8">
             {loading ? (
               <div className="text-center py-12 text-slate-400 dark:text-slate-500 animate-pulse font-medium">Synchronizing schedules...</div>
             ) : appointments.length === 0 ? (
@@ -85,8 +84,8 @@ const DashboardNurse = () => {
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {appointments.map(apt => (
-                  <div key={apt._id} className="group relative bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-600 rounded-2xl p-6 shadow-sm hover:shadow-md transition-all duration-300">
-                    <div className="flex justify-between items-start mb-4">
+                  <div key={apt._id} className="group relative bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-600 rounded-2xl p-3 sm:p-6 shadow-sm hover:shadow-md transition-all duration-300">
+                    <div className="flex flex-wrap gap-2 justify-between items-start mb-4">
                        <div className="bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-mono text-sm px-3 py-1.5 rounded-lg border border-blue-100 dark:border-blue-800/50">
                          {new Date(apt.date).toLocaleString()}
                        </div>
@@ -138,12 +137,12 @@ const DashboardNurse = () => {
            <div className="bg-white dark:bg-slate-800 rounded-3xl p-8 max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-700 relative">
              <button 
                 onClick={() => setVitalModal({ open: false, appointmentId: null, text: '' })}
-                className="absolute top-6 right-6 text-slate-400 hover:text-slate-600 dark:hover:text-white transition-colors"
+                aria-label="Close vitals form" className="absolute top-3 right-3 px-2 text-slate-400 hover:text-slate-600 dark:hover:text-white transition-colors"
              >
                <X className="w-6 h-6" />
              </button>
              
-             <div className="flex items-center gap-3 mb-6">
+             <div className="flex items-center gap-3 mb-6 pr-7">
                <div className="w-12 h-12 rounded-full bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center text-blue-600 dark:text-blue-400">
                  <HeartPulse className="w-6 h-6" />
                </div>

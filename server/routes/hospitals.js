@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Hospital = require('../models/Hospital');
+const { auth, roleCheck } = require('../middleware/auth');
 const User = require('../models/User');
 
 // @route   GET api/hospitals
@@ -51,7 +52,7 @@ router.get('/nearby', async (req, res) => {
 // @access  Public
 router.get('/:id/doctors', async (req, res) => {
   try {
-    const doctors = await User.find({ role: 'DOCTOR', isVerified: true, hospitalId: req.params.id }).select('-password');
+    const doctors = await User.find({ role: 'DOCTOR', isVerified: true, hospitalId: req.params.id }).select('name specialty experience');
     res.json(doctors);
   } catch (err) {
     console.error(err.message);
@@ -62,8 +63,7 @@ router.get('/:id/doctors', async (req, res) => {
 // @route   POST api/hospitals
 // @desc    Add a hospital
 // @access  Private (Admin)
-// For simplicity, not strictly auth-checking here so script can seed it, but ideally admin only.
-router.post('/', async (req, res) => {
+router.post('/', auth, roleCheck(['ADMIN']), async (req, res) => {
   try {
     const { name, address, city, lng, lat } = req.body;
     let location = undefined;

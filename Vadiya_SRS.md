@@ -1,162 +1,125 @@
-# Software Requirements Specification
+# Vaidya Software Requirements Specification
 
-**for**
+## 1 Purpose and scope
 
-**Vadiya - Your Path to Better Health**
+Vaidya lets a patient find a verified doctor, book a visit and read a report. Staff can schedule visits for patients. Doctors and nurses submit credentials for review before working with appointments. A wallet is optional for scheduling.
 
----
+This specification describes the hackathon build for developers, testers and reviewers. Use fictional people, credentials and medical records throughout the demonstration.
 
-### TABLE OF CONTENTS
+### Who can do what
 
-1. INTRODUCTION
-   1.1 Purpose
-   1.2 Scope
-   1.3 Definitions, Acronyms, and Abbreviations
-   1.4 References
-   1.5 Overview
-2. OVERALL DESCRIPTION
-   2.1 Product Perspective
-   2.2 Product Functions
-   2.3 User Classes and Characteristics
-   2.4 Operating Environment
-   2.5 Design and Implementation Constraints
-   2.6 Assumptions and Dependencies
-3. SPECIFIC REQUIREMENTS
-   3.1 Functional Requirements
-   3.2 Non-Functional Requirements
-   3.3 Data Requirements
-   3.4 Security Requirements
-   3.5 Interface Requirements
-4. SYSTEM ARCHITECTURE OVERVIEW
-5. DATA REQUIREMENTS
-6. SECURITY REQUIREMENTS
-7. FUTURE ENHANCEMENTS
-8. CONCLUSION
+| Website role | Main actions | Access boundary |
+| --- | --- | --- |
+| Patient | Book a visit and view personal appointments and reports. | Can read only their own visits and reports addressed to them. |
+| Doctor | Find patients and write reports. The API also permits updates to assigned visits. | Needs professional approval. The report screen also checks the doctor’s registered wallet. |
+| Nurse | View appointments and add vital signs to visit notes. | Needs professional approval. Cannot retrieve report text. |
+| Staff | Select patients, schedule visits and review the appointment list. | Requires a separately provisioned account. Public registration excludes staff. |
+| Website owner | Review professional credentials, search accounts and inspect platform counts. | One server-configured identity. This role alone grants no access to report text. |
 
----
+### Independent permissions
 
-## 1. INTRODUCTION
+The website owner approves clinical access. The contract deployer enrolls wallets that can write blockchain references. The two permissions remain separate even if one person holds both.
 
-### 1.1 Purpose
-This Software Requirements Specification (SRS) defines the requirements for the **Vadiya - Your Path to Better Health** Decentralized Patient Management System. It serves as the primary reference for stakeholders involved in the software development lifecycle (SDLC), including developers, testers, healthcare professionals, and project supervisors.
+### Scope limits
 
-The purpose of this document is to clearly specify the system's functional requirements, non-functional requirements, constraints, and overall scope. It provides a structured foundation for system design, implementation, testing, and deployment, adhering to robust software engineering standards.
+The release runs in a mobile or desktop browser. It has no native Android installer, automated credential verification or payment processing. Clinical use would require a separate privacy, security and operational review.
 
-### 1.2 Scope
-Vadiya is a cutting-edge web-based healthcare management platform designed to integrate standard patient appointment coordination with immutable Web3 smart contract data tracking. The system connects Patients, Verified Doctors, Nurses, and System Administrators in a secure ecosystem.
+## 2 Identity and access
 
-Patients can register securely using OTP authentication, locate nearby hospitals using Geolocation, select verified doctors, and securely book appointments. Doctors and Nurses must submit documentation for Admin verification prior to portal access. Once verified, Medical Staff can coordinate appointments, while Doctors can exclusively append and decrypt their own cryptographic medical prescriptions securely logged onto the Ethereum blockchain.
+All five roles use the same sign-in page. A one-time password (OTP) is a six-digit code sent to the account mailbox. Enter the code in the browser that requested it so the server can verify its challenge cookie.
 
-The system follows a three-tier architecture consisting of:
-- **React frontend** utilizing Tailwind CSS native Dark Mode variants for responsive UI interaction.
-- **Node.js and Express backend API** handling business logic, Geolocation processing, and OTP email dispatching.
-- **MongoDB** storing rapid relational entity data (Users, Hospitals, Appointments, Verifications).
-- **Hardhat/Ethereum Smart Contracts** securing immutable historical medical records.
+| ID | Required behavior | Acceptance check |
+| --- | --- | --- |
+| FR-01 | Allow patient, doctor and nurse registration. Normalize email by trimming spaces and converting to lowercase. Reserve the owner email. | Reject a duplicate or reserved address. Reject attempts to register as staff or administrator. |
+| FR-02 | Require a name, valid email and password of at least 12 characters and at most 72 bytes. Require a nonzero Ethereum address for doctors. | Reject an 11-character password or a doctor without a wallet. Allow a patient without a wallet. |
+| FR-03 | Create a new account only after mailbox verification. For a returning user, check the password before sending a code. | A wrong password returns HTTP 401. If the mail service rejects a code, return 503 and discard that challenge. |
+| FR-04 | Bind each code to its browser. Expire it after ten minutes or five failed code attempts. Replace it when issuing a new code. | Reject a reused, superseded, expired or cross-browser code. A valid code creates one session. |
+| FR-05 | Check the session and current identity on each protected request. Limit owner sessions to one hour and other sessions to eight hours. | Refresh preserves a valid session. After logout or expiry, a protected request returns 401. |
+| FR-06 | Authenticate the owner against the configured email and password hash. Send the code only to that mailbox. | A database ADMIN entry grants no owner rights. Changing the configured email or password hash invalidates earlier owner sessions. |
 
-The system emphasizes high data integrity but does not include active billing systems, direct prescription fulfillment eCommerce, or multi-hospital financial syndication features.
+### Owner workflow
 
-### 1.3 Definitions, Acronyms, and Abbreviations
-- **SRS**: Software Requirements Specification
-- **DPMS**: Decentralized Patient Management System
-- **Web3**: Blockchain-enabled decentralization technologies
-- **OTP**: One-Time Password
-- **IPFS**: InterPlanetary File System (for distributed data)
-- **RBAC**: Role-Based Access Control
-- **CRUD**: Create, Read, Update, Delete
+Open /login, enter the owner credentials and verify the latest code in the same browser. In /dashboard/admin, search by name, email, database account ID or patient ID. The patient ID is a separate random identifier assigned during registration.
 
-### 1.4 References
-- IEEE Standard 830-1998: IEEE Recommended Practice for Software Requirements Specifications.
-- React/Vite Documentation (https://react.dev)
-- MongoDB Documentation (https://docs.mongodb.com/)
-- Hardhat Development Guidelines (https://hardhat.org/)
+## 3 Verification and scheduling
 
-### 1.5 Overview
-The structured sections provide exact specifics for the Vadiya DPMS. Section 2 summarizes user roles, operating restrictions, and architecture. Section 3 exhaustively details feature implementation rules labeled accurately for traceability. Subsequent sections dictate Data, Security, block-verifications, and future evolution milestones.
+A new database starts without a hospital directory or enrolled users. A verified doctor can appear in the booking list even before an operator links that account to a hospital.
 
----
+| ID | Required behavior | Acceptance check |
+| --- | --- | --- |
+| FR-07 | Let doctors and nurses submit one to ten titled HTTPS document links and view their requests. | Reject invalid links and a second pending request for the same account. |
+| FR-08 | Let the owner mark a request Verified or Rejected. Apply the decision to the professional account. | An unverified professional receives HTTP 403 on appointment access. Approval permits access within the role. |
+| FR-09 | Let visitors browse hospitals and see verified doctors linked to a facility. Restrict facility creation to the owner. | With location permission, request nearby hospitals. If permission is denied, request the complete directory. |
+| FR-10 | Let a patient book for themselves or staff select an existing patient. Require a verified doctor and a future time. | Reject a past time or unverified doctor. A patient cannot override the patient ID to book for another account. |
+| FR-11 | Save the visit as SCHEDULED before attempting a confirmation email. Return appointments in date order. | Reload the patient portal and query the assigned doctor’s appointment API. Both must show the saved visit even if mail delivery fails. |
+| FR-12 | Support SCHEDULED, COMPLETED and CANCELLED states. Append each vitals entry to existing notes. | Retain earlier notes. Reject a patient update or a doctor’s change to another doctor’s appointment. |
 
-## 2. OVERALL DESCRIPTION
+### Appointment visibility
 
-### 2.1 Product Perspective
-Vadiya operates as a hybrid Web2/Web3 application, decoupling fast-retrieval relational actions (like booking a calendar slot) from absolute-truth data permanence (like logging a blood test diagnosis).
+The API limits patients to their own visits and doctors to assigned visits. Verified nurses, staff and the owner can read and update appointments across facilities. The doctor dashboard focuses on reports. The patient, staff and nurse dashboards show appointments.
 
-The application strictly implements separated Dashboards explicitly tailored to the authorized role connecting via the REST API. 
+### Scheduling limits
 
-### 2.2 Product Functions
-- **Role Registration & OTP Auth**: Account initialization with email-based OTP 6-digit confirmation to enforce real identities.
-- **Certification Upload & Verification**: A verification gateway preventing unapproved Doctors or Nurses from retrieving sensitive medical dashboards.
-- **Admin Command Center**: Visual tables permitting platform managers to approve doctors, block users, and monitor active hospital capacity.
-- **Geolocation Hospital Discovery**: Translates the user's browser location to query active nodes ($near indexing) via the MongoDB map interface.
-- **Decentralized Record Keeping**: Connecting Wallet Addresses to ensure Doctors hash representations of critical records irrevocably onto the Ethereum nodes.
+The service does not enforce facility isolation or prevent overlapping bookings. During a demonstration, choose distinct times and confirm the saved appointment before retrying a submission.
 
-### 2.3 User Classes and Characteristics
-- **Patient**: Requires standard web intuition. Books appointments and reviews own timelines.
-- **Nurse**: Hospital floor staff capable of updating patient vitals immediately prior to a Doctor visit.
-- **Doctor**: Highly verified medical professionals legally permitted to append immutable prescriptions to patient ledgers.
-- **Admin**: System operators handling security protocol overrides and verification approvals.
+## 4 Reports and wallet access
 
-### 2.4 Operating Environment
-Compatible across all standard modern browsers (Chrome, Safari, Edge, Firefox). The system responsively bounds elements for iOS/Android viewport structures. The backend relies on a Node runtime communicating natively with Ethereum Testnets.
+Each report involves two writes. The server saves the diagnosis and prescription in MongoDB. The doctor then signs a blockchain transaction that links a public record ID to the stored document reference.
 
----
+| ID | Required behavior | Acceptance check |
+| --- | --- | --- |
+| FR-13 | Allow a verified doctor to find a patient by patient ID. Require a linked patient wallet for the blockchain step. | An unknown patient ID returns HTTP 404. A patient without a wallet can still book appointments. |
+| FR-14 | Check the wallet network, deployed contract and connected doctor address in the report screen. | A mismatched or unenrolled doctor wallet cannot submit through the screen. Website approval alone does not enroll a wallet. |
+| FR-15 | Store report text with a document reference and both the author and patient account IDs. | A verified doctor can save a report for an existing patient. An invalid patient ID cannot create a report. |
+| FR-16 | Restrict document retrieval to the intended patient and the verified author. | Another patient or doctor cannot retrieve the text using the same reference. Older documents without ownership stay inaccessible. |
+| FR-17 | Allow only the contract deployer to enroll doctors. Allow enrolled wallets to add a unique record ID, patient address and document reference. | Reject duplicate IDs, empty references and the zero patient address. Save the sender address and block timestamp on success. |
 
-## 3. SPECIFIC REQUIREMENTS
+### What a reference proves
 
-### 3.1 Functional Requirements
+The application generates random record and document IDs. They cannot prove that the stored text is unchanged. The route named /api/ipfs uses MongoDB. The app provides no external IPFS storage or end-to-end report encryption. Anyone can read public chain references, wallet addresses and timestamps.
 
-**3.1.1 Authentication & Security Gateway**
-- **FR-1 (High)**: The system SHALL require 6-Digit Email OTP verification for all new user sign-ups.
-- **FR-2 (High)**: Users selecting DOCTOR or NURSE roles SHALL be directed to an enforced Upload Verification module on Login.
-- **FR-3 (High)**: Access to `DashboardDoctor` or `DashboardNurse` SHALL actively revert unverified users back to the upload screen or home route.
-- **FR-4 (High)**: The UI SHALL feature dynamic context-driven role redirection automatically routing users to their proper Dashboards upon success.
+### Interrupted writes
 
-**3.1.2 Administrative Functions**
-- **FR-5 (Medium)**: The system SHALL provide an Admin Dashboard strictly protected by RBAC checking for the `ADMIN` enumerator.
-- **FR-6 (High)**: Admins SHALL be able to retrieve all Pending Verification Request nodes and mutate the status to `Verified` or `Rejected`.
-- **FR-7 (Medium)**: Admins SHALL possess functional controls to Suspend or Drop accounts maliciously interacting with the network.
+If the doctor declines a signature or a transaction fails, the database copy can remain without a chain entry. Check the transaction receipt and stored reference before retrying. The app has no automatic rollback across the two systems.
 
-**3.1.3 Appointment & Geolocation Pipeline**
-- **FR-8 (High)**: Patients SHALL be able to invoke `GET /api/hospitals/nearby` using `$near` MongoDB geographic bounding boxes.
-- **FR-9 (High)**: Patients SHALL be able to view Doctors explicitly categorized by the Hospital they operate inside.
-- **FR-10 (High)**: Booking an appointment SHALL push an entry to the unified `Appointments` collection binding the Patient/Doctor/Hospital variables.
+## 5 Architecture and interfaces
 
-**3.1.4 Medical Management & Web3 Verification**
-- **FR-11 (High)**: Nurses SHALL be authorized via RBAC to fetch Appointments and append core Vitals metrics.
-- **FR-12 (Critical)**: Doctors SHALL be authorized to push final prescriptive outcomes.
-- **FR-13 (Critical)**: The system SHALL strictly verify the Doctor's active logged Ethereum address against the caller logic before executing Smart Contract updates.
+The production Docker image serves the React build and Express API from one HTTPS origin. The browser sends requests to the API with a session cookie. A compatible wallet handles the optional blockchain connection separately.
 
-### 3.2 Non-Functional Requirements
-- **NFR-1 (High)**: The React UI SHALL deploy CSS-native `dark:` variants persisting via standard LocalStorage Theme Contexts for maximum eye comfort.
-- **NFR-2 (High)**: Navigation bars SHALL utilize frosted Glassmorphic visuals natively to preserve lightweight DOM loading constraints.
-- **NFR-3 (Medium)**: Backend endpoint throughput must respond inside of `<1.5s` for standard Geolocation coordinate parsing.
+| Interface | Responsibility | Data or dependency |
+| --- | --- | --- |
+| /api/auth | Register, sign in, verify a code, end a session and look up permitted accounts. | User, LoginChallenge and Session documents in MongoDB. |
+| /api/verification and /api/admin | Submit and review credentials, list users and view counts. | VerificationRequest holds document links, role, account ID and review status. |
+| /api/hospitals | List facilities, search by location and list linked doctors. | Hospital records include address, city and geographic coordinates. |
+| /api/appointments | Schedule, list and update visits. | Appointment holds patient and doctor IDs, visit time, status and notes. |
+| /api/ipfs | Save report text at /upload and retrieve it by document reference. | MockIPFS holds the reference, text and both account IDs. |
+| SMTP | Deliver verification codes and booking confirmations through an authenticated sender. | Requires TLS and valid sender credentials. Inbox delivery needs a live check. |
+| MedicalRecords.sol | Enroll doctors, write references and read public record metadata. | The browser build uses the address and chain ID from contracts/contract-address.json. |
 
----
+### Local and hosted data
 
-## 4. SYSTEM ARCHITECTURE OVERVIEW
-The Vadiya DPMS implements an asynchronous Hybrid Multi-Tier architecture:
-1. **Presentation Layer (React/Vite)**: Rapid state-driven Dashboards utilizing `react-router` nested routing. Visuals heavily lean into optimized SVG background logic and responsive Grid CSS.
-2. **Application Server (Node.js/Express)**: Orchestrating RBAC middleware sequentially before any data mutations.
-3. **Primary Data Layer (MongoDB Atlas)**: Supplying scalable aggregation pipelines, specifically GeoJSON querying for local hospital node resolutions.
-4. **Immutable State Layer (Hardhat/Ethereum)**: A decentralized backbone specifically engineered to separate heavy text blobs (IPFS pinned) from cryptographic hashes secured onto the chain, preventing alteration of final clinical diagnoses.
+Local mode binds to the laptop and keeps MongoDB data under server/.local across restarts. Restarting the local Hardhat chain resets records and wallet enrollments. The hosted service uses a separate persistent MongoDB database. Local accounts and visits do not sync to it.
 
-## 5. DATA REQUIREMENTS
-- **User Schema**: { _id, name, email, role, isVerified, walletAddress }
-- **Hospital Schema**: { _id, name, address, location: { type: "Point", coordinates: [lng, lat] } }
-- **VerificationRequest Schema**: { userId, status: ['Pending', 'Verified', 'Rejected'], documents: [{title, url}] }
-- **Appointment Schema**: { patientId, doctorId, hospitalId, date, time, status, vitals, notes }
-- Referential integrity must be manually governed utilizing Mongoose `.populate()` cross-checks and cascading deletions strictly handled by the Application layer logic.
+A public wallet demonstration needs a reachable test network and a client rebuilt with that deployment’s address. The local network uses chain ID 31337. An ordinary hosted login or booking needs no blockchain connection.
 
-## 6. SECURITY REQUIREMENTS
-All requests actively carry `JWT` tokens within Bearer Authorization headers. 
-Cross-Origin Resource Sharing (CORS) strictly prevents unmapped domain injection. 
-Bcrypt handles salting and geometric hashing of all raw password texts entering the MongoDB cluster. Blockchain writes fundamentally depend on MetaMask wallet execution, meaning the web application physically cannot sign transactions on behalf of an unwilling or unverified Doctor node.
+## 6 Quality and release checks
 
-## 7. FUTURE ENHANCEMENTS
-1. **IoT Vital Tracking**: Directly connecting smart-watches to the `Nurse Vitals` collection endpoints.
-2. **Tokenized Incentives**: Patient rewards mapped against blockchain tokens for completing physical therapy milestones.
-3. **Advanced Biometrics**: FaceID logic natively wrapped into the React Native app extension utilizing the same backend APIs.
+The following checks define how to evaluate a build. Passing the local checks leaves the hosted environment and external services to verify separately.
 
-## 8. CONCLUSION
-Vadiya - Your Path to Better Health brings Next-Generator distributed ledger protocols into standard healthcare workflows. By integrating strong Role-Based Verification structures with immutable patient history mappings, it establishes the foundation for completely zero-trust medical software engineering required by modern clinical institutions.
+| ID | Requirement | How to verify |
+| --- | --- | --- |
+| NFR-01 | Serve the website over HTTPS in production. Scope HttpOnly, SameSite=Lax cookies to /api and mark them Secure in production. | Inspect cookie attributes after sign-in. Confirm a state-changing API request without the X-Vaidya-Client header returns 403. |
+| NFR-02 | Store new user passwords as bcrypt hashes. Store session tokens and codes as keyed digests. Keep credentials outside the web build. | Check a disposable test database and inspect the build inputs. Use only fictional values for the test. |
+| NFR-03 | Over 15 minutes, limit registration and login together to 50 requests per IP and 10 per email. Allow 50 verification requests per IP separately. | Confirm the next excess request receives HTTP 429. Limits apply per server process. |
+| NFR-04 | Refuse startup if configuration, database connection or SMTP verification fails. Keep application data in persistent storage. | Restart with a test booking. Confirm it survives. While running, /healthz returns 200 with MongoDB connected and 503 when disconnected. |
+| NFR-05 | Keep sign-in, verification, booking and role navigation usable on narrow screens. | Exercise Chromium and WebKit at widths down to 320 CSS pixels. Repeat sign-in and booking on physical phones before claiming device support. |
 
---- END OF DOCUMENT ---
+### Evidence and open checks
+
+TEST_REPORT.md records 14 API checks and 20 mobile browser checks. The mobile suite simulates API responses. The separate owner test uses a disposable database and captured mail.
+
+Before sharing the public link, verify owner inbox delivery, a patient’s denied admin access, logout, booking persistence and phone navigation over HTTPS. If presenting wallets, also verify enrollment and a confirmed testnet transaction.
+
+### Supporting documents
+
+Use QUICKSTART.md for development, FREE_HOSTING.md for deployment and TEST_REPORT.md to reproduce the checks. The activity and component diagrams linked in README.md show the user journey and service connections.

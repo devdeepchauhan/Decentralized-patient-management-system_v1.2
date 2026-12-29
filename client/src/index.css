@@ -3,9 +3,9 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-primary: #0284c7;
+  --color-primary: #0369a1;
   --color-primary-light: #e0f2fe;
-  --color-secondary: #14b8a6;
+  --color-secondary: #0f766e;
   --color-secondary-emerald: #10b981;
 }
 
@@ -31,4 +31,37 @@
   .input-field {
     @apply w-full px-4 py-2 border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 rounded-lg focus:ring-2 focus:ring-primary focus:border-primary outline-none transition-all;
   }
+}
+
+@layer base {
+  body { overflow-wrap: anywhere; }
+  button, select, summary { cursor: pointer; }
+  button:disabled { opacity: .6; cursor: not-allowed; }
+  button, input, select { min-height: 44px; }
+  input, select, textarea { min-width: 0; max-width: 100%; }
+  dialog { max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain; }
+  body:has(dialog[open]) { overflow: hidden; }
+  :focus-visible { outline: 3px solid #38bdf8; outline-offset: 3px; }
+}
+.theme-toggle { bottom: calc(1rem + env(safe-area-inset-bottom)); }
+.fixed.inset-0 > div { max-height: 90dvh; overflow-y: auto; }
+.portal-main { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+@media (max-width: 1023px) {
+  .portal-nav > :first-child { padding: 1rem 1rem .5rem; }
+  .portal-nav h2 { font-size: 1.25rem; padding-bottom: .5rem; }
+  .portal-actions { display: flex; gap: .5rem; }
+  .portal-actions button { margin: 0; justify-content: center; font-size: .875rem; padding: .5rem; }
+  .portal-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem 1rem; }
+  .portal-footer > div { margin: 0; }
+  .portal-nav br { display: none; }
+}
+@media (max-width: 639px) {
+  input, textarea, select { font-size: max(16px, 1rem); }
+  .card:not(.p-0) { padding: 1rem; }
+  #root > div { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); }
+  .min-h-screen { min-height: 100dvh; }
+  .overflow-x-auto table { min-width: max-content; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }

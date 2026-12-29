@@ -1,43 +1,26 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 
-const ThemeSwitcher = () => {
-  const [isDark, setIsDark] = useState(false);
+export default function ThemeSwitcher() {
+  const [isDark, setIsDark] = useState(() => {
+    const saved = localStorage.getItem('theme');
+    return saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
 
   useEffect(() => {
-    const savedTheme = localStorage.getItem('theme');
-    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    
-    if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
-      setIsDark(true);
-      document.documentElement.classList.add('dark');
-    } else {
-      setIsDark(false);
-      document.documentElement.classList.remove('dark');
-    }
-  }, []);
-
-  const toggleTheme = () => {
-    if (isDark) {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
-      setIsDark(false);
-    } else {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-      setIsDark(true);
-    }
-  };
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
 
   return (
-    <button 
-      onClick={toggleTheme} 
-      className="fixed bottom-6 right-6 p-3 rounded-full bg-white dark:bg-slate-800 text-slate-800 dark:text-white shadow-lg border border-slate-200 dark:border-slate-700 hover:scale-110 transition-transform z-50 flex items-center justify-center"
-      aria-label="Toggle Dark Mode"
+    <button
+      onClick={() => {
+        localStorage.setItem('theme', isDark ? 'light' : 'dark');
+        setIsDark(!isDark);
+      }}
+      className="theme-toggle fixed right-3 sm:right-6 p-3 rounded-full bg-white dark:bg-slate-800 text-slate-800 dark:text-white shadow-lg border border-slate-200 dark:border-slate-700 z-40 print:hidden"
+      aria-label="Toggle dark mode" aria-pressed={isDark}
     >
-      {isDark ? <Sun className="w-6 h-6 text-yellow-400" /> : <Moon className="w-6 h-6 text-indigo-600" />}
+      {isDark ? <Sun className="size-5 text-yellow-400" /> : <Moon className="size-5 text-indigo-600" />}
     </button>
   );
-};
-
-export default ThemeSwitcher;
+}

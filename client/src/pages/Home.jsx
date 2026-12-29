@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useContext } from 'react';
+import { AuthContext } from '../context/contexts';
 import { Link } from 'react-router-dom';
 import { ShieldCheck, Database, FileKey, Activity, ArrowRight, HeartPulse } from 'lucide-react';
 
 const Home = () => {
+  const { user } = useContext(AuthContext);
   return (
     <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-900 transition-colors duration-500 overflow-x-hidden">
       <style>{`
@@ -22,26 +24,26 @@ const Home = () => {
       
       {/* Navbar */}
       <nav className="fixed w-full z-50 top-0 transition-all duration-300 bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl border-b border-slate-200/50 dark:border-slate-800/50">
-        <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <div className="flex items-center space-x-3 group cursor-pointer">
-            <div className="w-10 h-10 bg-gradient-to-tr from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg transform group-hover:rotate-12 transition-transform duration-300">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 sm:h-20 flex items-center justify-between">
+          <div className="flex items-center space-x-1 sm:space-x-3 group cursor-pointer">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-tr from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg transform group-hover:rotate-12 transition-transform duration-300">
               <HeartPulse className="w-6 h-6 text-white" />
             </div>
-            <span className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-blue-700 to-indigo-700 dark:from-blue-400 dark:to-indigo-400 tracking-tight">Vaidya</span>
+            <span className="text-xl sm:text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-blue-700 to-indigo-700 dark:from-blue-400 dark:to-indigo-400 tracking-tight">Vaidya</span>
           </div>
-          <div className="flex items-center space-x-4">
-            <Link to="/hospitals" className="hidden sm:block text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 font-medium transition-colors">
-              Find Hospitals
+          <div className="flex items-center gap-3 sm:gap-5">
+            <Link to="/hospitals" className="text-sm sm:text-base text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 font-medium transition-colors">
+              <span className="hidden sm:inline">Find </span>Hospitals
             </Link>
-            <Link to="/login" className="bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 px-6 py-2.5 rounded-full font-bold transition-all shadow-md hover:shadow-lg transform hover:-translate-y-0.5">
-              Login
+            <Link to="/login" className="bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 px-3 sm:px-6 py-2.5 rounded-full font-bold transition-all shadow-md hover:shadow-lg transform hover:-translate-y-0.5">
+              {user ? "Portal" : "Login"}
             </Link>
           </div>
         </div>
       </nav>
 
       {/* Hero Section */}
-      <main className="relative flex-grow flex flex-col items-center justify-center text-center pt-32 pb-40 lg:pb-56 overflow-hidden">
+      <main className="relative flex-grow flex flex-col items-center justify-center text-center pt-24 sm:pt-32 pb-24 sm:pb-40 lg:pb-56 overflow-hidden">
         {/* Animated Background Mesh */}
         <div className="absolute inset-0 z-0 flex items-center justify-center overflow-hidden">
           <div className="absolute w-[600px] h-[600px] bg-blue-400/30 dark:bg-blue-600/20 rounded-full mix-blend-multiply dark:mix-blend-screen filter blur-[100px] opacity-70 animate-pulse transition-all duration-1000 top-[-10%] left-[-10%]"></div>
@@ -49,28 +51,27 @@ const Home = () => {
           <div className="absolute w-[800px] h-[800px] bg-emerald-400/20 dark:bg-emerald-600/10 rounded-full mix-blend-multiply dark:mix-blend-screen filter blur-[120px] opacity-50 animate-pulse transition-all duration-1000 delay-1000 bottom-[-30%] left-[20%]"></div>
         </div>
 
-        <div className="relative z-10 px-4 max-w-5xl mx-auto flex flex-col items-center mt-12">
+        <div className="relative z-10 px-4 max-w-5xl mx-auto flex flex-col items-center sm:mt-12">
           <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-800 mb-8 overflow-hidden shadow-sm">
             <span className="flex w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400 animate-ping"></span>
-            <span className="text-sm font-semibold text-blue-700 dark:text-blue-300">Next-Gen Blockchain Healthcare</span>
+            <span className="text-sm font-semibold text-blue-700 dark:text-blue-300">Patient portal</span>
           </div>
           
-          <h1 className="text-5xl md:text-7xl font-extrabold text-slate-900 dark:text-white mb-6 tracking-tight leading-tight drop-shadow-sm">
-            Vaidya – Your Path <br className="hidden md:block flex-wrap"/> 
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-indigo-600 dark:from-blue-400 dark:to-indigo-400">to Better Health</span>
+          <h1 className="text-4xl sm:text-5xl md:text-7xl font-extrabold text-slate-900 dark:text-white mb-6 tracking-tight leading-tight drop-shadow-sm">
+            Your visits and records<br />
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-indigo-600 dark:from-blue-400 dark:to-indigo-400">in one place</span>
           </h1>
           
-          <p className="text-lg md:text-xl text-slate-600 dark:text-slate-400 mb-12 max-w-3xl leading-relaxed font-medium">
-            Secure, immutable, and transparent medical records powered by Web3. 
-            Patients own their data, verified doctors append strictly their own diagnoses, and hospital ecosystems stay seamlessly connected.
+          <p className="text-base md:text-xl text-slate-600 dark:text-slate-300 mb-6 max-w-3xl leading-relaxed font-medium">
+            Book an appointment, find a hospital or look up a consultation on your medical timeline.
           </p>
           
           <div className="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-6 w-full sm:w-auto justify-center">
-            <Link to="/login?role=PATIENT" className="group relative flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white py-4 px-10 rounded-2xl font-bold text-lg shadow-xl shadow-blue-500/20 transform transition-all hover:-translate-y-1">
-              I am a Patient
+            <Link to="/login?role=PATIENT" className="group relative flex items-center justify-center gap-2 bg-blue-700 text-white hover:bg-blue-800 py-3 px-6 rounded-2xl font-bold text-lg shadow-xl shadow-blue-500/20 transform transition-all hover:-translate-y-1">
+              Patient sign in
               <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
             </Link>
-            <Link to="/login?role=DOCTOR" className="group relative flex items-center justify-center gap-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-white border-2 border-slate-200 dark:border-slate-700 py-4 px-10 rounded-2xl font-bold text-lg shadow-sm transform transition-all hover:-translate-y-1">
+            <Link to="/login?role=DOCTOR" className="group relative flex items-center justify-center gap-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-white border-2 border-slate-200 dark:border-slate-700 py-3 px-6 rounded-2xl font-bold text-lg shadow-sm transform transition-all hover:-translate-y-1">
               Medical Staff
               <ShieldCheck className="w-5 h-5 text-indigo-500" />
             </Link>
@@ -91,8 +92,8 @@ const Home = () => {
       <section className="py-24 bg-white dark:bg-slate-900 relative z-10 border-t border-slate-100 dark:border-slate-800">
         <div className="max-w-7xl mx-auto px-6">
           <div className="text-center mb-16">
-             <h2 className="text-3xl md:text-4xl font-bold text-slate-900 dark:text-white mb-4">A Zero-Trust Medical Ecosystem</h2>
-             <p className="text-slate-500 dark:text-slate-400 max-w-2xl mx-auto">By coupling decentralized IPFS pinning with automated Ethereum contract tracking, Vaidya provides an unmatched foundation for clinical interactions.</p>
+             <h2 className="text-3xl md:text-4xl font-bold text-slate-900 dark:text-white mb-4">How Vaidya works</h2>
+             <p className="text-slate-500 dark:text-slate-400 max-w-2xl mx-auto">This prototype links visits to Ethereum record references. Use fictional data only.</p>
           </div>
           
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -100,24 +101,24 @@ const Home = () => {
               <div className="w-16 h-16 bg-blue-100 dark:bg-blue-900/40 rounded-2xl flex items-center justify-center mb-6 text-blue-600 dark:text-blue-400 group-hover:scale-110 transition-transform">
                 <ShieldCheck className="w-8 h-8" />
               </div>
-              <h3 className="text-xl font-bold mb-3 text-slate-800 dark:text-slate-100">Immutable Records</h3>
-              <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">Built on Ethereum smart contracts, medical reports cannot be maliciously altered or forcibly deleted once uploaded.</p>
+              <h3 className="text-xl font-bold mb-3 text-slate-800 dark:text-slate-100">Record history</h3>
+              <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">An approved wallet can add a new record reference. The contract prevents replacing an existing record ID.</p>
             </div>
             
             <div className="bg-slate-50 dark:bg-slate-800/50 p-8 rounded-3xl border border-slate-100 dark:border-slate-700/50 text-center flex flex-col items-center hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group">
               <div className="w-16 h-16 bg-indigo-100 dark:bg-indigo-900/40 rounded-2xl flex items-center justify-center mb-6 text-indigo-600 dark:text-indigo-400 group-hover:scale-110 transition-transform">
                 <Database className="w-8 h-8" />
               </div>
-              <h3 className="text-xl font-bold mb-3 text-slate-800 dark:text-slate-100">Decentralized Storage</h3>
-              <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">Heavy diagnostic documents are pinned to IPFS and linked via a unique hash on the blockchain, ensuring high availability.</p>
+              <h3 className="text-xl font-bold mb-3 text-slate-800 dark:text-slate-100">Report storage</h3>
+              <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">Report text stays in the application database. Blockchain entries contain references and wallet metadata.</p>
             </div>
             
             <div className="bg-slate-50 dark:bg-slate-800/50 p-8 rounded-3xl border border-slate-100 dark:border-slate-700/50 text-center flex flex-col items-center hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group">
               <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-900/40 rounded-2xl flex items-center justify-center mb-6 text-emerald-600 dark:text-emerald-400 group-hover:scale-110 transition-transform">
                 <FileKey className="w-8 h-8" />
               </div>
-              <h3 className="text-xl font-bold mb-3 text-slate-800 dark:text-slate-100">Hash-Based Anonymity</h3>
-              <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">Instant, zero-trust access to your timeline of visits strictly using your hashed digital identity, isolating PII.</p>
+              <h3 className="text-xl font-bold mb-3 text-slate-800 dark:text-slate-100">Patient ID</h3>
+              <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">Share your patient ID with a verified doctor so they can find your profile.</p>
             </div>
           </div>
         </div>

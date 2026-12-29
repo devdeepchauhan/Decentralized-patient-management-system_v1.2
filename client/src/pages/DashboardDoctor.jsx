@@ -1,54 +1,19 @@
 import React, { useContext, useState, useEffect } from 'react';
-import { AuthContext } from '../context/AuthContext';
-import { Web3Context } from '../context/Web3Context';
+import { AuthContext, Web3Context } from '../context/contexts';
 import { FileText, Search, PlusCircle, LogOut, Clock, Download } from 'lucide-react';
 
-// Very rough mock of Pinata/IPFS upload for local demonstration, now using local backend DB
-const uploadToMockIPFS = async (api, textData) => {
-    // Simulate IPFS hash via random string (CID)
-    const cid = "Qm" + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-    
-    // MOCK IPFS SAVE: Send payload to our backend DB instead of actual IPFS
-    if(textData) {
-        await api.post('/ipfs/upload', { cid, data: textData });
-    }
-    
-    return cid;
-};
+import ReportDialog from '../components/ReportDialog';
+
+// getRandomValues also works for local HTTP previews.
+const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
+  byte => byte.toString(16).padStart(2, '0')).join('');
 
 const DashboardDoctor = () => {
   const { user, logout, api } = useContext(AuthContext);
-  const { account, connectWallet, addMedicalRecord, getPatientRecords, getRecord, verifyDoctorRole, authorizeDoctor } = useContext(Web3Context);
-  const [isAuthorized, setIsAuthorized] = useState(false);
-
-  useEffect(() => {
-    const checkAuth = async () => {
-      if(account) {
-        try {
-           const status = await verifyDoctorRole(account);
-           setIsAuthorized(status);
-        } catch(e) { console.error(e); }
-      }
-    };
-    checkAuth();
-  }, [account, verifyDoctorRole]);
-
-  const handleAuthorize = async () => {
-      try {
-          setUploading(true);
-          await authorizeDoctor(account);
-          setIsAuthorized(true);
-          alert("Successfully authorized your wallet on the Smart Contract!");
-      } catch (err) {
-          alert("Authorization failed.");
-      } finally {
-          setUploading(false);
-      }
-  };
-  
+  const { account, connectWallet, connecting, walletError, addMedicalRecord, getPatientRecords, getRecord, isDoctor } = useContext(Web3Context);
+  const isAuthorized = isDoctor && account?.toLowerCase() === user.walletAddress?.toLowerCase();
   const [searchHash, setSearchHash] = useState('');
   const [patientData, setPatientData] = useState(null);
-  const [recordInfo, setRecordInfo] = useState(null);
   
   const [form, setForm] = useState({ patientWallet: '', patientHashId: '', diagnosis: '', prescription: '' });
   const [uploading, setUploading] = useState(false);
@@ -64,7 +29,6 @@ const DashboardDoctor = () => {
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [doctorsMap, setDoctorsMap] = useState({});
   const [selectedReport, setSelectedReport] = useState(null);
-  const [reportData, setReportData] = useState(null);
 
   // Fetch doctors for mapping their real names on the timeline
   useEffect(() => {
@@ -84,25 +48,6 @@ const DashboardDoctor = () => {
       };
       fetchDoctors();
   }, [api]);
-
-  // Handle mock IPFS document view
-  useEffect(() => {
-      const fetchMockIPFS = async () => {
-           if (!selectedReport) {
-               setReportData(null);
-               return;
-           }
-           try {
-               const res = await api.get(`/ipfs/${selectedReport}`);
-               if (res.data && res.data.data) {
-                   setReportData(JSON.parse(res.data.data));
-               }
-           } catch(e) {
-               setReportData({ error: 'Failed to decrypt or parse IPFS document' });
-           }
-      };
-      fetchMockIPFS();
-  }, [selectedReport, api]);
 
   // Retrieve patient history from blockchain
   const getPatientHistory = async (walletAddress) => {
@@ -136,14 +81,13 @@ const DashboardDoctor = () => {
 
   const handleSearch = async (e) => {
     e.preventDefault();
+    setPatientData(null);
+    setForm({ patientWallet: '', patientHashId: '', diagnosis: '', prescription: '' });
     try {
-      const res = await api.get(`/auth/patients/search/${searchHash}`);
+      const res = await api.get('/auth/patients/search/' + encodeURIComponent(searchHash.trim()));
       setPatientData(res.data);
-      if(res.data.walletAddress) {
-        setForm({...form, patientWallet: res.data.walletAddress, patientHashId: searchHash});
-        // We no longer fetch history here, just prepare for adding
-      }
-    } catch (err) {
+      setForm({ patientWallet: res.data.walletAddress || '', patientHashId: res.data.hashId, diagnosis: '', prescription: '' });
+    } catch {
       alert("Patient not found!");
       setPatientData(null);
     }
@@ -152,6 +96,7 @@ const DashboardDoctor = () => {
   const handleTrackPatient = async (e) => {
     e.preventDefault();
     if (!trackPatientHash) return;
+    if (!isAuthorized) return alert('Connect your enrolled doctor wallet first.');
     setTracking(true);
     setTrackedPatientData(null);
     setPatientRecords([]); // clear previous
@@ -176,49 +121,48 @@ const DashboardDoctor = () => {
   const handleSubmitRecord = async (e) => {
     e.preventDefault();
     if (!account) return alert("Please connect wallet first");
-    if (!isAuthorized) return alert("Please authorize your wallet on the blockchain first!");
-    if (!form.patientWallet) return alert("Please search for a patient first to load their wallet");
+    if (!isAuthorized) return alert("Ask the contract administrator to enroll your registered wallet.");
+    if (!form.patientWallet || searchHash.trim() !== form.patientHashId) return alert("Please search for a patient first to load their wallet");
     
     setUploading(true);
     try {
       // 1. Upload data to mock IPFS (backend)
       const dataToUpload = JSON.stringify({ diagnosis: form.diagnosis, prescription: form.prescription });
-      const ipfsHash = await uploadToMockIPFS(api, dataToUpload);
+      const ipfsHash = 'DOC-' + randomId();
+      await api.post('/ipfs/upload', { cid: ipfsHash, data: dataToUpload, patientHashId: form.patientHashId });
       
       // 2. Add to blockchain
-      const recordHash = "REC-" + Date.now() + "-" + Math.floor(Math.random()*1000);
+      const recordHash = 'REC-' + randomId();
       await addMedicalRecord(recordHash, form.patientWallet, ipfsHash);
       
-      alert(`Record Added Successfully!\nRecord Hash: ${recordHash}\nIPFS Hash: ${ipfsHash}`);
+      alert(`Record Added Successfully!\nRecord Hash: ${recordHash}\nDocument reference: ${ipfsHash}`);
       setForm({ ...form, diagnosis: '', prescription: '' }); // keep patient details in form so they don't have to search again
     } catch (err) {
       console.error(err);
-      alert("Error adding record. Check console.");
+      alert("Could not save the record. Check your wallet and network.");
     } finally {
       setUploading(false);
     }
   };
 
   return (
-    <div className="flex h-screen bg-slate-50 dark:bg-slate-900 transition-colors duration-300">
+    <div className="portal flex flex-col lg:flex-row lg:h-dvh bg-slate-50 dark:bg-slate-900 transition-colors duration-300">
       {/* Sidebar */}
-      <div className="w-64 bg-white dark:bg-slate-800 shadow-lg border-r border-slate-100 dark:border-slate-700 flex flex-col transition-colors duration-300">
+      <div className="portal-nav lg:w-64 shrink-0 lg:overflow-y-auto bg-white dark:bg-slate-800 shadow-lg border-r border-slate-100 dark:border-slate-700 flex flex-col transition-colors duration-300">
         <div className="p-6">
           <h2 className="text-2xl font-bold border-b border-slate-200 dark:border-slate-700 pb-4 text-primary dark:text-blue-400">Doctor Portal</h2>
         </div>
-        <div className="flex-1 px-4 space-y-2">
-           <div 
-             onClick={() => setActiveTab('add')}
-             className={`p-3 rounded-lg cursor-pointer flex items-center transition ${activeTab === 'add' ? 'bg-primary-light dark:bg-blue-900/40 text-primary dark:text-blue-300 font-medium' : 'hover:bg-slate-100 dark:hover:bg-slate-700/50 text-slate-700 dark:text-slate-300'}`}>
+        <div className="portal-actions flex-1 px-4 space-y-2">
+           <button onClick={() => setActiveTab('add')}
+             className={`w-full p-3 rounded-lg cursor-pointer flex items-center transition ${activeTab === 'add' ? 'bg-primary-light dark:bg-blue-900/40 text-primary dark:text-blue-300 font-medium' : 'hover:bg-slate-100 dark:hover:bg-slate-700/50 text-slate-700 dark:text-slate-300'}`}>
              <PlusCircle className="mr-2 w-5 h-5"/> Add Record
-           </div>
-           <div 
-             onClick={() => setActiveTab('track')}
-             className={`p-3 rounded-lg cursor-pointer flex items-center transition ${activeTab === 'track' ? 'bg-primary-light dark:bg-blue-900/40 text-primary dark:text-blue-300 font-medium' : 'hover:bg-slate-100 dark:hover:bg-slate-700/50 text-slate-700 dark:text-slate-300'}`}>
+           </button>
+           <button onClick={() => setActiveTab('track')}
+             className={`w-full p-3 rounded-lg cursor-pointer flex items-center transition ${activeTab === 'track' ? 'bg-primary-light dark:bg-blue-900/40 text-primary dark:text-blue-300 font-medium' : 'hover:bg-slate-100 dark:hover:bg-slate-700/50 text-slate-700 dark:text-slate-300'}`}>
              <Search className="mr-2 w-5 h-5"/> Track Record
-           </div>
+           </button>
         </div>
-        <div className="p-4 border-t border-slate-200 dark:border-slate-700">
+        <div className="portal-footer p-4 border-t border-slate-200 dark:border-slate-700">
           <div className="mb-4 text-sm break-words">
             <span className="font-bold text-slate-800 dark:text-slate-200">Wallet:</span><br/>
             {account ? 
@@ -226,13 +170,14 @@ const DashboardDoctor = () => {
                 <span className="text-emerald-600 dark:text-emerald-400 block mb-2">{account.substring(0,8)}...{account.substring(36)}</span>
                 {isAuthorized ? 
                   <span className="text-xs bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 px-2 py-1 rounded border border-emerald-200 dark:border-emerald-800">Blockchain Verified</span> :
-                  <button onClick={handleAuthorize} disabled={uploading} className="text-xs bg-red-100 text-red-800 hover:bg-red-200 px-2 py-1 rounded border border-red-300">Unverified! Click to Authorize</button>
+                  <p className="text-sm text-amber-700 dark:text-amber-300">Connect your registered wallet and ask the contract administrator to enroll it.</p>
                 }
               </>
               : 
-              <button className="text-blue-500 hover:underline" onClick={connectWallet}>Connect Wallet</button>
+              <button className="text-blue-500 hover:underline" disabled={connecting} onClick={connectWallet}>{connecting ? "Connecting…" : "Connect Wallet"}</button>
             }
           </div>
+          {walletError && <p role="alert" className="text-sm mb-3">{walletError}</p>}
           <button onClick={logout} className="flex items-center text-red-500 hover:text-red-600 transition-colors">
             <LogOut className="mr-2 w-5 h-5"/> Logout
           </button>
@@ -240,7 +185,7 @@ const DashboardDoctor = () => {
       </div>
 
       {/* Main content */}
-      <div className="flex-1 overflow-auto p-10">
+      <div className="portal-main min-w-0 flex-1 lg:overflow-auto p-4 sm:p-7 lg:p-10">
         <h1 className="text-3xl font-bold mb-8 text-slate-900 dark:text-white">Welcome, Dr. {user.name}</h1>
         
         {activeTab === 'add' && (
@@ -249,11 +194,11 @@ const DashboardDoctor = () => {
           {/* Patient Search */}
           <div className="card">
             <h2 className="text-xl font-bold mb-4 flex items-center text-slate-800 dark:text-slate-100"><Search className="mr-2 text-primary dark:text-blue-400"/> Search Patient</h2>
-            <form onSubmit={handleSearch} className="flex space-x-2">
+            <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2">
               <input 
                 type="text" 
                 placeholder="Patient Hash ID" 
-                className="input-field"
+                className="input-field" required
                 value={searchHash}
                 onChange={e => setSearchHash(e.target.value)}
               />
@@ -264,7 +209,7 @@ const DashboardDoctor = () => {
                 <p><strong>Name:</strong> {patientData.name}</p>
                 <p><strong>Email:</strong> {patientData.email}</p>
                 <p className="text-sm truncate"><strong>Wallet:</strong> {patientData.walletAddress}</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">Patient ID verified. You may now append records to this user.</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">{patientData.walletAddress ? 'Patient ID verified.' : 'This patient has no linked wallet.'}</p>
               </div>
             )}
           </div>
@@ -285,8 +230,8 @@ const DashboardDoctor = () => {
                   <label className="block text-sm font-medium mb-1 text-slate-700 dark:text-slate-300">Prescription / Notes</label>
                   <textarea required value={form.prescription} onChange={e=>setForm({...form, prescription: e.target.value})} className="input-field h-24" placeholder="Enter prescription"></textarea>
                </div>
-               <button disabled={uploading || !form.patientWallet} className={`w-full ${uploading ? 'bg-slate-400' : 'btn-secondary'} py-3 text-white rounded-lg`}>
-                 {uploading ? 'Encrypting & Uploading to Blockchain...' : 'Commit Record to Blockchain'}
+               <button disabled={!isAuthorized || uploading || !form.patientWallet || searchHash.trim() !== form.patientHashId} className={`w-full ${uploading ? 'bg-slate-400' : 'btn-secondary'} py-3 text-white rounded-lg`}>
+                 {uploading ? 'Saving reference…' : 'Commit Record to Blockchain'}
                </button>
             </form>
           </div>
@@ -297,8 +242,8 @@ const DashboardDoctor = () => {
         {activeTab === 'track' && (
           <div className="card max-w-4xl mt-8">
             <h2 className="text-xl font-bold mb-4 flex items-center text-slate-800 dark:text-slate-100"><Search className="mr-2 text-primary dark:text-blue-400"/> Track Patient Records</h2>
-            <p className="text-slate-500 dark:text-slate-400 mb-6">Enter a Patient's Hash ID to retrieve their complete immutable medical timeline directly from the blockchain.</p>
-            <form onSubmit={handleTrackPatient} className="flex space-x-2 mb-8">
+            <p className="text-slate-500 dark:text-slate-400 mb-6">Enter a Patient's Hash ID to view records added by your wallet.</p>
+            <form onSubmit={handleTrackPatient} className="flex flex-col sm:flex-row gap-2 mb-8">
               <input 
                 type="text" 
                 placeholder="Enter Patient Hash ID" 
@@ -340,7 +285,7 @@ const DashboardDoctor = () => {
                                     </div>
                                     {/* Card */}
                                     <div className="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm hover:shadow-md transition">
-                                        <div className="flex items-center justify-between mb-1">
+                                        <div className="flex flex-wrap gap-1 items-center justify-between mb-1">
                                             <div className="font-bold text-slate-800 dark:text-slate-100 text-sm">Consultation</div>
                                             <time className="font-mono text-xs text-emerald-600 dark:text-emerald-400">{rec.timestamp}</time>
                                         </div>
@@ -351,9 +296,9 @@ const DashboardDoctor = () => {
                                         <button 
                                             type="button"
                                             className="text-xs bg-emerald-100 dark:bg-emerald-900/40 hover:bg-emerald-200 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 py-1.5 px-3 rounded flex items-center transition"
-                                            onClick={() => setSelectedReport(rec.ipfsHash)}
+                                            onClick={() => setSelectedReport(rec)}
                                         >
-                                            <Download className="w-3 h-3 mr-1" /> View Encrypted Record
+                                            <Download className="w-3 h-3 mr-1" /> View report
                                         </button>
                                     </div>
                                 </div>
@@ -367,53 +312,7 @@ const DashboardDoctor = () => {
 
       </div>
       
-      {/* IPFS Report Modal */}
-      {selectedReport && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-              <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-6 max-w-lg w-full transition-all">
-                  <h3 className="text-lg font-bold text-slate-800 dark:text-white mb-2 border-b border-slate-200 dark:border-slate-700 pb-2">Decrypted IPFS Document</h3>
-                  <div className="py-4">
-                      <div className="bg-slate-100 dark:bg-slate-900 p-3 rounded-lg font-mono text-xs text-slate-600 dark:text-slate-400 mb-4 break-words shadow-inner">
-                          IPFS Hash (CID): {selectedReport}
-                      </div>
-                      
-                      <div className="mt-6 border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-800 rounded-xl overflow-hidden shadow-sm">
-                          <div className="bg-emerald-100 dark:bg-emerald-900/40 px-4 py-3 border-b border-emerald-200 dark:border-emerald-800 font-bold text-emerald-800 dark:text-emerald-300">
-                              Decrypted Medical Record
-                          </div>
-                          <div className="p-5 space-y-5 bg-white dark:bg-slate-800/50">
-                              {reportData ? (
-                                  <>
-                                      <div>
-                                          <h4 className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1.5">Diagnosis</h4>
-                                          <p className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap">{reportData.diagnosis}</p>
-                                      </div>
-                                      <div className="border-t border-slate-100 dark:border-slate-700/60 pt-5">
-                                          <h4 className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 mb-1.5">Prescription / Notes</h4>
-                                          <p className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap">{reportData.prescription}</p>
-                                      </div>
-                                  </>
-                              ) : (
-                                  <div className="text-center py-6 text-slate-400 dark:text-slate-500">
-                                      <FileText className="w-8 h-8 mx-auto mb-3 opacity-30" />
-                                      <p>Mock IPFS data not found on the database provider for this CID.</p>
-                                      <p className="text-xs mt-2 opacity-70">Note: This happens if the record was created before the backend mock uploader was implemented.</p>
-                                  </div>
-                              )}
-                          </div>
-                      </div>
-                  </div>
-                  <div className="flex justify-end mt-4">
-                      <button 
-                          onClick={() => setSelectedReport(null)}
-                          className="bg-slate-800 dark:bg-slate-700 text-white px-5 py-2.5 rounded-xl hover:bg-slate-700 dark:hover:bg-slate-600 transition-colors font-semibold"
-                      >
-                          Close Document
-                      </button>
-                  </div>
-              </div>
-          </div>
-      )}
+      {selectedReport && <ReportDialog record={selectedReport} onClose={() => setSelectedReport(null)} />}
     </div>
   );
 };

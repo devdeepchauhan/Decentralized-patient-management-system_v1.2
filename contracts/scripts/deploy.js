@@ -13,7 +13,7 @@ async function main() {
 
   // Save the contract address to a local file for the frontend to pick up easily
   const addressPath = path.join(__dirname, "..", "contract-address.json");
-  fs.writeFileSync(addressPath, JSON.stringify({ MedicalRecords: address }, null, 2));
+  fs.writeFileSync(addressPath, JSON.stringify({ MedicalRecords: address, chainId: Number((await hre.ethers.provider.getNetwork()).chainId) }, null, 2));
   console.log(`Saved contract address to ${addressPath}`);
 }
 

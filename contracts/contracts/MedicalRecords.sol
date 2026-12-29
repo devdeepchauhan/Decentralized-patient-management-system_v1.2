@@ -13,7 +13,7 @@ contract MedicalRecords {
     mapping(string => Record) private recordsByHash;
     mapping(address => string[]) private patientRecords;
     
-    // Simple role management for demo
+    address public immutable admin;
     mapping(address => bool) public isDoctor;
 
     event RecordAdded(string recordHash, address indexed patientWallet, address indexed doctorWallet);
@@ -24,13 +24,13 @@ contract MedicalRecords {
     }
 
     constructor() {
-        // For development, we'll allow the deployer to be the first doctor
-        // In reality, this would be managed more securely
+        admin = msg.sender;
         isDoctor[msg.sender] = true;
     }
 
     function addDoctor(address _doctor) public {
-        // Ideally restricted to admin, simplified here for ease of use
+        require(msg.sender == admin, "Only admin");
+        require(_doctor != address(0), "Invalid doctor");
         isDoctor[_doctor] = true;
     }
 
@@ -39,6 +39,8 @@ contract MedicalRecords {
     }
 
     function addRecord(string memory _recordHash, address _patientWallet, string memory _ipfsHash) public onlyDoctor {
+        require(_patientWallet != address(0), "Invalid patient");
+        require(bytes(_recordHash).length != 0 && bytes(_ipfsHash).length != 0, "Missing reference");
         require(bytes(recordsByHash[_recordHash].recordHash).length == 0, "Record with this hash already exists");
 
         Record memory newRecord = Record({

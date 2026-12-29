@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { AuthContext } from '../context/AuthContext';
+import { AuthContext } from '../context/contexts';
+import { Link } from 'react-router-dom';
 import { MapPin, Search, Navigation } from 'lucide-react';
 
 const Hospitals = () => {
-  const { api } = useContext(AuthContext);
+  const { api, user } = useContext(AuthContext);
   const [hospitals, setHospitals] = useState([]);
   const [locationError, setLocationError] = useState('');
   const [selectedHospital, setSelectedHospital] = useState(null);
@@ -15,6 +16,15 @@ const Hospitals = () => {
   const [bookingLoading, setBookingLoading] = useState(false);
 
   useEffect(() => {
+    const fetchFallbackHospitals = async () => {
+      try {
+        const res = await api.get('/hospitals');
+        setHospitals(res.data);
+      } catch (err) {
+        console.error(err);
+        setLocationError('Unable to load hospitals. Check the server and try again.');
+      }
+    };
     // Attempt Geolocation
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
@@ -37,20 +47,11 @@ const Hospitals = () => {
     } else {
       fetchFallbackHospitals();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const fetchFallbackHospitals = async () => {
-    try {
-      const res = await api.get('/hospitals');
-      setHospitals(res.data);
-    } catch (err) {
-      console.error(err);
-    }
-  };
+  }, [api]);
 
   const handleSelectHospital = async (hospital) => {
     setSelectedHospital(hospital);
+    setDoctors([]);
     try {
       const res = await api.get(`/hospitals/${hospital._id}/doctors`);
       setDoctors(res.data);
@@ -63,26 +64,27 @@ const Hospitals = () => {
     e.preventDefault();
     setBookingLoading(true);
     try {
-      await api.post('/appointments', { doctorId: bookingDoc._id, date, notes });
+      await api.post('/appointments', { doctorId: bookingDoc._id, date: new Date(date).toISOString(), notes });
       alert('Appointment request submitted successfully!');
       setBookingDoc(null);
       setDate('');
       setNotes('');
     } catch (err) {
       console.error(err);
-      alert('Failed to book appointment. Be sure you are logged in as Patient.');
+      alert(err.response?.data?.msg || 'Failed to book appointment. Please try again.');
     } finally {
       setBookingLoading(false);
     }
   };
 
   return (
-    <div className="max-w-7xl mx-auto py-10 px-4 sm:px-6 lg:px-8 min-h-screen">
-      <div className="text-center mb-12">
-        <h1 className="text-4xl font-extrabold text-slate-900 tracking-tight flex justify-center items-center gap-3">
+    <div className="w-full max-w-7xl mx-auto py-5 px-4 sm:px-6 lg:px-8 min-h-screen">
+      <Link className="inline-block py-3 font-bold text-blue-700 dark:text-blue-300" to={user ? '/dashboard/' + user.role.toLowerCase() : '/'}>← {user ? 'Dashboard' : 'Home'}</Link>
+      <div className="text-center mb-8">
+        <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight flex justify-center items-center gap-3">
           <MapPin className="text-purple-600 w-10 h-10" /> Nearby Hospitals
         </h1>
-        <p className="mt-4 text-lg text-slate-600">Find specialized doctors at authorized medical facilities near you.</p>
+        <p className="mt-4 text-lg text-slate-600 dark:text-slate-300">Find specialized doctors at authorized medical facilities near you.</p>
         {locationError && <p className="text-sm text-yellow-600 mt-2 bg-yellow-50 p-2 rounded inline-block">{locationError}</p>}
       </div>
 
@@ -113,7 +115,7 @@ const Hospitals = () => {
         {/* Doctors List for Selected Hospital */}
         <div className="lg:col-span-2">
           {selectedHospital ? (
-            <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm h-full">
+            <div className="bg-white rounded-3xl p-4 sm:p-8 border border-slate-200 shadow-sm h-full">
                <h2 className="text-3xl font-bold text-slate-900 mb-6 border-b pb-4">
                  Doctors at {selectedHospital.name}
                </h2>
@@ -132,9 +134,9 @@ const Hospitals = () => {
                        <h3 className="font-bold text-xl text-slate-800">{doc.name}</h3>
                        <p className="text-blue-600 font-medium my-1">{doc.specialty || 'General Practitioner'}</p>
                        <p className="text-sm text-slate-500">{doc.experience ? `${doc.experience} years experience` : 'Experience details unavailable'}</p>
-                       <button onClick={() => setBookingDoc(doc)} className="mt-6 w-full py-2.5 bg-white border border-slate-300 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 hover:text-slate-900 transition-colors">
+                       {!user ? <Link to="/login?role=PATIENT" className="inline-block mt-4 text-blue-700 font-semibold">Sign in to book</Link> : user.role === 'PATIENT' && <button onClick={() => setBookingDoc(doc)} className="mt-6 w-full py-2.5 bg-white border border-slate-300 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 hover:text-slate-900 transition-colors">
                          Request Appointment
-                       </button>
+                       </button>}
                      </div>
                    ))}
                  </div>
@@ -153,7 +155,7 @@ const Hospitals = () => {
 
       {bookingDoc && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-           <div className="bg-white rounded-2xl p-6 max-w-sm w-full dark:bg-slate-800">
+           <div className="bg-white text-slate-900 rounded-2xl p-6 max-w-sm w-full dark:bg-slate-800">
              <h3 className="text-xl font-bold mb-4 dark:text-white">Book Appt with Dr. {bookingDoc.name}</h3>
              <form onSubmit={submitBooking} className="space-y-4">
                <div>
