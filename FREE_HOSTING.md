@@ -8,12 +8,12 @@ This is a student project setup for fictional accounts and records. No public de
 
 Open the project root in VS Code and select **Terminal → New Terminal**. Use PowerShell with Node.js 22.13 or later in the 22 series. On a fresh checkout, install the server dependencies with `npm.cmd --prefix server ci` first.
 
-Rotate the owner password before publishing. Choose a unique password of at least 12 characters and at most 72 bytes. The prompt hides input and updates the local bcrypt hash. Keep the current owner email and name. Restart the local server when you want the new password to take effect there.
+Prepare a separate hosted owner password. Choose a new, unique password of at least 12 characters and at most 72 bytes. The prompt hides input. The command reuses the owner name and email when already configured and leaves the laptop login unchanged. It creates the private file `server/.env.render-owner` with four settings. Running it again replaces that file with a new password hash and secret.
 
 ```powershell
-npm.cmd --prefix server run owner
+node server/scripts/set-owner.js --render
 git status --short
-git ls-files -- server/.env contracts/.env server/.local
+git ls-files -- server/.env server/.env.render-owner contracts/.env server/.local
 ```
 
 The last command should print nothing. If Git reports an ownership problem, resolve it on your own trusted checkout before publishing. Review the changes in Source Control. Keep the source, the client, server and contracts lockfiles, Dockerfile, .dockerignore and contracts/contract-address.json. Exclude every private environment file, MongoDB data directory and key, wallet secret, real record and database dump. If any secrets were ever committed, rotate them and clean the history before sharing.
@@ -49,16 +49,16 @@ In the [Render dashboard](https://dashboard.render.com/), select **New → Web S
 | Health check path | /healthz |
 | Build and start | Use the Dockerfile defaults. Let Render assign PORT. |
 
-See [Render web services](https://render.com/docs/web-services) and [Docker configuration](https://render.com/docs/docker). Add the following private variables in the service's **Environment** settings. Enter each value without shell quotes. Never use a VITE_ prefix for secrets.
+See [Render web services](https://render.com/docs/web-services) and [Docker configuration](https://render.com/docs/docker). In **Environment**, select **Add variable → Import from .env** and use only the contents of `server/.env.render-owner` to add ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD_HASH and AUTH_SECRET. Keep the file private. Do not import the laptop's `server/.env`. Add the remaining settings from the table below and preserve existing settings that already match. Enter each value without shell quotes. Never use a VITE_ prefix for secrets.
 
 | Variable | Hosted value |
 | --- | --- |
 | NODE_ENV | production |
 | APP_ORIGIN | Exact public HTTPS origin, e.g. https://your-service.onrender.com without a trailing slash |
 | MONGO_URI | The Atlas Drivers URI from step 2 |
-| AUTH_SECRET | Generate a fresh secret from at least 32 random bytes. Use a different value from development. |
-| ADMIN_EMAIL | Your owner email from server/.env |
-| ADMIN_NAME | Your owner display name from server/.env |
+| AUTH_SECRET | Generated in the private owner file with 48 random bytes. |
+| ADMIN_EMAIL | Owner email in the private owner file |
+| ADMIN_NAME | Owner name in the private owner file |
 | ADMIN_PASSWORD_HASH | Entire bcrypt hash after rotation, including every dollar sign. Keep the plain password private. |
 | SMTP_HOST | smtp-relay.brevo.com |
 | SMTP_PORT | 2525 |
@@ -66,13 +66,13 @@ See [Render web services](https://render.com/docs/web-services) and [Docker conf
 | SMTP_PASSWORD | Brevo SMTP key |
 | FROM_EMAIL | Verified sender address |
 
-Use [server/.env.example](server/.env.example) as a checklist. The example uses Gmail, so substitute the hosted SMTP values above. To generate AUTH_SECRET locally, run `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` in a private terminal. Copy the output only into Render.
+Use [server/.env.example](server/.env.example) as a checklist. The example uses Gmail, so substitute the hosted SMTP values above.
 
 If the final URL is unknown, create the service, then copy the actual URL Render assigns and correct APP_ORIGIN before testing. A first startup can fail while the database allowlist or origin is missing. Do not disable the checks to work around this.
 
 Open **Connect → Outbound** on the Render service. Copy all its [outbound IP ranges](https://render.com/docs/outbound-ip-addresses) into the [Atlas project IP access list](https://www.mongodb.com/docs/atlas/security/ip-access-list/). Keep the list narrow. Render's ranges can be shared by other services. Avoid opening access to the entire internet. If your region has no stable ranges, choose a region that provides them.
 
-Save settings and redeploy the latest commit. Check Logs for the listening-port message. Confirm the host's proxy configuration before setting TRUST_PROXY_HOPS. Without correct proxy handling, multiple users can share an IP rate limit. Never blindly trust client-supplied forwarding headers.
+If the image already built, select **Save and deploy** once all settings are complete. See [how Render applies environment changes](https://render.com/docs/configure-environment-variables). If you only changed runtime settings, you can reuse the existing build. Check Logs for the listening-port message. Confirm the host's proxy configuration before setting TRUST_PROXY_HOPS. Without correct proxy handling, multiple users can share an IP rate limit. Never blindly trust client-supplied forwarding headers.
 
 ## 5 Verify the public link
 
