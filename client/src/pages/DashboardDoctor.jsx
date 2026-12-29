@@ -10,12 +10,13 @@ const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
 
 const DashboardDoctor = () => {
   const { user, logout, api } = useContext(AuthContext);
-  const { account, connectWallet, connecting, walletError, addMedicalRecord, getPatientRecords, getRecord, isDoctor } = useContext(Web3Context);
-  const isAuthorized = isDoctor && account?.toLowerCase() === user.walletAddress?.toLowerCase();
+  const { account, connectWallet, disconnect, connecting, walletError, mobileWalletUrl, addMedicalRecord, listRecords, isDoctor, signed, saveSigned, network } = useContext(Web3Context);
+  const isAuthorized = !!account && user.isVerified && (signed || isDoctor) && account.toLowerCase() === user.walletAddress?.toLowerCase();
   const [searchHash, setSearchHash] = useState('');
+  const [searching, setSearching] = useState(false);
   const [patientData, setPatientData] = useState(null);
   
-  const [form, setForm] = useState({ patientWallet: '', patientHashId: '', diagnosis: '', prescription: '' });
+  const [form, setForm] = useState({ diagnosis: '', prescription: '' });
   const [uploading, setUploading] = useState(false);
 
   // Tracking functionality
@@ -49,65 +50,44 @@ const DashboardDoctor = () => {
       fetchDoctors();
   }, [api]);
 
-  // Retrieve patient history from blockchain
-  const getPatientHistory = async (walletAddress) => {
-      if(!walletAddress) return;
-      setLoadingRecords(true);
-      try {
-          const hashes = await getPatientRecords(walletAddress);
-          const detailedRecords = [];
-          for(let h of hashes) {
-              const rec = await getRecord(h);
-              // Enforcement: Doctors can only see their own prescriptions
-              if (rec[2].toLowerCase() !== account.toLowerCase()) {
-                  continue; 
-              }
-              detailedRecords.push({
-                  recordHash: rec[0],
-                  doctorWallet: rec[2],
-                  timestamp: new Date(Number(rec[3]) * 1000).toLocaleString(),
-                  ipfsHash: rec[4]
-              });
-          }
-          detailedRecords.sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp));
-          setPatientRecords(detailedRecords);
-      } catch(e) {
-          console.error(e);
-          setPatientRecords([]);
-      } finally {
-          setLoadingRecords(false);
-      }
-  };
+  const [timelineError, setTimelineError] = useState(false);
 
   const handleSearch = async (e) => {
     e.preventDefault();
+    if (searching || uploading) return;
+    setSearching(true);
     setPatientData(null);
-    setForm({ patientWallet: '', patientHashId: '', diagnosis: '', prescription: '' });
+    setForm({ diagnosis: '', prescription: '' });
     try {
       const res = await api.get('/auth/patients/search/' + encodeURIComponent(searchHash.trim()));
       setPatientData(res.data);
-      setForm({ patientWallet: res.data.walletAddress || '', patientHashId: res.data.hashId, diagnosis: '', prescription: '' });
     } catch {
       alert("Patient not found!");
       setPatientData(null);
+    } finally {
+      setSearching(false);
     }
   };
 
   const handleTrackPatient = async (e) => {
     e.preventDefault();
     if (!trackPatientHash) return;
-    if (!isAuthorized) return alert('Connect your enrolled doctor wallet first.');
+    if (!isAuthorized) return alert('Connect your authorized doctor wallet first.');
     setTracking(true);
     setTrackedPatientData(null);
     setPatientRecords([]); // clear previous
     
     try {
-      // 1. Resolve Patient Hash to Wallet Address via Backend
-      const res = await api.get(`/auth/patients/search/${trackPatientHash}`);
+      const res = await api.get('/auth/patients/search/' + encodeURIComponent(trackPatientHash.trim()));
       setTrackedPatientData(res.data);
-      if(res.data.walletAddress) {
-         // 2. Fetch their timeline from Blockchain
-         await getPatientHistory(res.data.walletAddress);
+      setTimelineError(false);
+      setLoadingRecords(true);
+      try {
+        setPatientRecords(await listRecords(res.data.walletAddress, res.data.hashId));
+      } catch {
+        setTimelineError(true);
+      } finally {
+        setLoadingRecords(false);
       }
     } catch(err) {
       console.error(err);
@@ -118,28 +98,34 @@ const DashboardDoctor = () => {
     }
   };
 
+  const patientReady = patientData && searchHash.trim() === patientData.hashId && (signed || patientData.walletAddress);
+
   const handleSubmitRecord = async (e) => {
     e.preventDefault();
     if (!account) return alert("Please connect wallet first");
     if (!isAuthorized) return alert("Ask the contract administrator to enroll your registered wallet.");
-    if (!form.patientWallet || searchHash.trim() !== form.patientHashId) return alert("Please search for a patient first to load their wallet");
+    if (!patientReady) return alert('Search for a patient first.');
     
     setUploading(true);
     try {
-      // 1. Upload data to mock IPFS (backend)
-      const dataToUpload = JSON.stringify({ diagnosis: form.diagnosis, prescription: form.prescription });
-      const ipfsHash = 'DOC-' + randomId();
-      await api.post('/ipfs/upload', { cid: ipfsHash, data: dataToUpload, patientHashId: form.patientHashId });
-      
-      // 2. Add to blockchain
-      const recordHash = 'REC-' + randomId();
-      await addMedicalRecord(recordHash, form.patientWallet, ipfsHash);
-      
-      alert(`Record Added Successfully!\nRecord Hash: ${recordHash}\nDocument reference: ${ipfsHash}`);
-      setForm({ ...form, diagnosis: '', prescription: '' }); // keep patient details in form so they don't have to search again
+      const data = JSON.stringify({ diagnosis: form.diagnosis, prescription: form.prescription });
+      const cid = 'DOC-' + randomId();
+      const report = { cid, data, patientHashId: patientData.hashId };
+      if (signed) {
+        await saveSigned(report);
+        alert('Wallet signature verified. Report saved in Vaidya.');
+      } else {
+        await api.post('/ipfs/upload', report);
+        const recordHash = 'REC-' + randomId();
+        await addMedicalRecord(recordHash, patientData.walletAddress, cid);
+        alert('Record confirmed on ' + network + '. Record ID: ' + recordHash);
+      }
+      setForm({ diagnosis: '', prescription: '' });
     } catch (err) {
-      console.error(err);
-      alert("Could not save the record. Check your wallet and network.");
+      const cancelled = err.code === 'ACTION_REJECTED' || err.code === 4001;
+      alert(err.response?.data?.msg || (cancelled && signed
+        ? 'Signature cancelled. Nothing was saved.'
+        : 'Could not confirm the report. Check your wallet and timeline before retrying.'));
     } finally {
       setUploading(false);
     }
@@ -168,16 +154,20 @@ const DashboardDoctor = () => {
             {account ? 
               <>
                 <span className="text-emerald-600 dark:text-emerald-400 block mb-2">{account.substring(0,8)}...{account.substring(36)}</span>
-                {isAuthorized ? 
-                  <span className="text-xs bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300 px-2 py-1 rounded border border-emerald-200 dark:border-emerald-800">Blockchain Verified</span> :
-                  <p className="text-sm text-amber-700 dark:text-amber-300">Connect your registered wallet and ask the contract administrator to enroll it.</p>
+                {isAuthorized ?
+                  <span className="block text-xs text-emerald-700 dark:text-emerald-300">
+                    {signed ? 'Connected · Sign reports without gas' : network + ' · Enrolled doctor'}
+                  </span> :
+                  <p className="text-sm text-amber-700 dark:text-amber-300">Ask the contract administrator to enroll your registered wallet.</p>
                 }
+                <button className="mt-2 underline" onClick={disconnect}>Disconnect</button>
               </>
               : 
               <button className="text-blue-500 hover:underline" disabled={connecting} onClick={connectWallet}>{connecting ? "Connecting…" : "Connect Wallet"}</button>
             }
           </div>
           {walletError && <p role="alert" className="text-sm mb-3">{walletError}</p>}
+          {mobileWalletUrl && <a className="block underline mb-3" href={mobileWalletUrl} referrerPolicy="no-referrer">Open in MetaMask</a>}
           <button onClick={logout} className="flex items-center text-red-500 hover:text-red-600 transition-colors">
             <LogOut className="mr-2 w-5 h-5"/> Logout
           </button>
@@ -199,17 +189,17 @@ const DashboardDoctor = () => {
                 type="text" 
                 placeholder="Patient Hash ID" 
                 className="input-field" required
-                value={searchHash}
+                value={searchHash} disabled={searching || uploading}
                 onChange={e => setSearchHash(e.target.value)}
               />
-              <button type="submit" className="btn-primary">Search</button>
+              <button type="submit" className="btn-primary" disabled={searching || uploading}>{searching ? 'Searching…' : 'Search'}</button>
             </form>
             {patientData && (
               <div className="mt-6 p-4 bg-slate-50 dark:bg-slate-700/50 border border-slate-200 dark:border-slate-600 rounded-lg text-slate-800 dark:text-slate-200">
                 <p><strong>Name:</strong> {patientData.name}</p>
                 <p><strong>Email:</strong> {patientData.email}</p>
                 <p className="text-sm truncate"><strong>Wallet:</strong> {patientData.walletAddress}</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">{patientData.walletAddress ? 'Patient ID verified.' : 'This patient has no linked wallet.'}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">{patientData.walletAddress ? 'Patient ID verified.' : 'No patient wallet linked.'}</p>
               </div>
             )}
           </div>
@@ -218,20 +208,22 @@ const DashboardDoctor = () => {
           <div className="card">
             <h2 className="text-xl font-bold mb-4 flex items-center text-slate-800 dark:text-slate-100"><PlusCircle className="mr-2 text-secondary dark:text-emerald-400"/> New Medical Record</h2>
             <form onSubmit={handleSubmitRecord} className="space-y-4">
-               <div>
+               {signed ? <p className="text-sm text-slate-600 dark:text-slate-300">
+                 Sign a report digest with your registered wallet. The report stays in Vaidya, off the blockchain.
+               </p> : <div>
                   <label className="block text-sm font-medium mb-1 text-slate-700 dark:text-slate-300">Patient Wallet Address</label>
-                  <input readOnly value={form.patientWallet} className="input-field bg-slate-100 dark:bg-slate-800/50 opacity-70 cursor-not-allowed" placeholder="Load from search" />
-               </div>
+                  <input readOnly value={patientData?.walletAddress || ''} className="input-field bg-slate-100 dark:bg-slate-800/50 opacity-70 cursor-not-allowed" placeholder="Load from search" />
+               </div>}
                <div>
                   <label className="block text-sm font-medium mb-1 text-slate-700 dark:text-slate-300">Diagnosis</label>
-                  <textarea required value={form.diagnosis} onChange={e=>setForm({...form, diagnosis: e.target.value})} className="input-field h-24" placeholder="Enter diagnosis details"></textarea>
+                  <textarea required disabled={uploading} value={form.diagnosis} onChange={e=>setForm({...form, diagnosis: e.target.value})} className="input-field h-24" placeholder="Enter diagnosis details"></textarea>
                </div>
                <div>
                   <label className="block text-sm font-medium mb-1 text-slate-700 dark:text-slate-300">Prescription / Notes</label>
-                  <textarea required value={form.prescription} onChange={e=>setForm({...form, prescription: e.target.value})} className="input-field h-24" placeholder="Enter prescription"></textarea>
+                  <textarea required disabled={uploading} value={form.prescription} onChange={e=>setForm({...form, prescription: e.target.value})} className="input-field h-24" placeholder="Enter prescription"></textarea>
                </div>
-               <button disabled={!isAuthorized || uploading || !form.patientWallet || searchHash.trim() !== form.patientHashId} className={`w-full ${uploading ? 'bg-slate-400' : 'btn-secondary'} py-3 text-white rounded-lg`}>
-                 {uploading ? 'Saving reference…' : 'Commit Record to Blockchain'}
+               <button disabled={!isAuthorized || uploading || !patientReady} className={`w-full ${uploading ? 'bg-slate-400' : 'btn-secondary'} py-3 text-white rounded-lg`}>
+                 {uploading ? 'Waiting for confirmation…' : signed ? 'Sign and save report' : account ? 'Commit Record to Blockchain' : 'Connect wallet to save'}
                </button>
             </form>
           </div>
@@ -258,7 +250,7 @@ const DashboardDoctor = () => {
             </form>
 
             {/* Patient Records Timeline View */}
-            {trackedPatientData && (
+            {trackedPatientData && isAuthorized && (
                 <div className="mt-8 animate-in fade-in duration-300">
                     <div className="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800 p-4 rounded-lg mb-6 flex justify-between items-center">
                         <div>
@@ -269,10 +261,11 @@ const DashboardDoctor = () => {
 
                     <h2 className="text-xl font-bold mb-6 flex items-center border-b border-slate-200 dark:border-slate-700 pb-4 text-slate-800 dark:text-slate-100"><Clock className="mr-2 text-slate-400"/> Medical History</h2>
                     
-                    {loadingRecords && <p className="text-center p-8 text-slate-500 dark:text-slate-400 animate-pulse">Querying blockchain for patient records...</p>}
+                    {loadingRecords && <p className="text-center p-8 text-slate-500 dark:text-slate-400 animate-pulse">Loading reports…</p>}
                     
-                    {!loadingRecords && patientRecords.length === 0 && (
-                        <div className="text-center p-8 bg-slate-50 dark:bg-slate-800/50 rounded border border-dashed border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">No medical records found on the blockchain for this patient.</div>
+                    {timelineError && <p role="alert">Unable to load reports. Please retry.</p>}
+                    {!timelineError && !loadingRecords && patientRecords.length === 0 && (
+                        <div className="text-center p-8 bg-slate-50 dark:bg-slate-800/50 rounded border border-dashed border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">No reports found for this patient.</div>
                     )}
 
                     {!loadingRecords && patientRecords.length > 0 && (
@@ -298,7 +291,7 @@ const DashboardDoctor = () => {
                                             className="text-xs bg-emerald-100 dark:bg-emerald-900/40 hover:bg-emerald-200 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 py-1.5 px-3 rounded flex items-center transition"
                                             onClick={() => setSelectedReport(rec)}
                                         >
-                                            <Download className="w-3 h-3 mr-1" /> View report
+                                            <Download className="w-3 h-3 mr-1" /> {rec.signed ? 'View signed report' : 'View report'}
                                         </button>
                                     </div>
                                 </div>
@@ -312,7 +305,7 @@ const DashboardDoctor = () => {
 
       </div>
       
-      {selectedReport && <ReportDialog record={selectedReport} onClose={() => setSelectedReport(null)} />}
+      {isAuthorized && selectedReport && <ReportDialog record={selectedReport} onClose={() => setSelectedReport(null)} />}
     </div>
   );
 };

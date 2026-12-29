@@ -1,15 +1,17 @@
 # Vaidya hosting and authentication checks
 
-**Local verification passed. Public deployment and inbox delivery are pending.** See [private mail setup and hosting steps](QUICKSTART.md).
+**Local checks passed. Live wallet use and inbox delivery need separate verification.** See [private mail setup and hosting steps](QUICKSTART.md).
 
 | Check | Result | Scope |
 | --- | --- | --- |
-| Server API | 14 passed | Registration, credential checks, five roles, single-use email codes, owner-only access, verification decisions, session revocation, rate limits, appointment and document permissions |
-| Mobile browser suite | 20 passed | Ten cases in Chromium and ten in WebKit. Includes 320 px screens, all five portals, OTP entry, booking, anonymous admin redirect and removal of the public demo. API responses are simulated in this suite. |
+| Server API | 15 passed | Registration, credential checks, five roles, single-use email codes, owner-only access, verification decisions, session revocation, rate limits, appointment and document permissions, signature validation and rejection of duplicate or altered reports |
+| Mobile browser suite | 34 passed | Seventeen cases each in Chromium and WebKit. Includes 320 px screens, all five portals, OTP entry, booking, anonymous admin redirect and removal of the public demo. API responses and injected wallets are simulated in this suite. |
+| Hosted wallet integration | Passed locally | A Chromium doctor signed a fictional report. Express verified the signature and saved it in disposable MongoDB. A WebKit patient opened that same report. An intercepted HTTPS test origin, synthetic sessions and disposable wallet keys were used. |
+| MedicalRecords | 5 passed | Local Hardhat tests cover administrator-only enrollment, approved writes, duplicate IDs and invalid records. |
 | Owner integration | Both engines passed | Built frontend served by Express, disposable MongoDB and captured email. Sign-in required a password and OTP. Refresh retained the session, logout revoked it and a direct admin URL then redirected to login. |
 | Client | Passed | ESLint and production build |
-| Dependency check | Passed | npm reported zero known vulnerabilities for the updated client and server dependencies in the clean Linux build. This check excludes the separate Hardhat development project. |
-| Container | Passed | Linux build, login page HTTP 200, unauthenticated admin API HTTP 401 and no server .env packaged |
+| Dependency check | Passed | npm reported zero known vulnerabilities in the client and server checks. Both use ethers 6.18.0. The separate Hardhat development project is outside this check. |
+| Container | Passed | Local Linux image with external networking disabled. Login returned HTTP 200. Wallet configuration and report list both returned HTTP 401 without a session. The image excluded the server and contract .env files. |
 | Missing email credentials | Passed | Startup refused incomplete settings. Delivery rejection did not create an account or valid challenge. |
 
 ## What changed
@@ -24,6 +26,7 @@ Use Node.js 22.13 or a newer 22.x release. Run commands from the project root af
 npm.cmd --prefix client run lint
 npm.cmd --prefix client run build
 npm.cmd --prefix server test
+npm.cmd --prefix contracts test -- --network hardhat
 Set-Location client
 npx.cmd playwright install chromium webkit
 npm.cmd run test:mobile
@@ -36,7 +39,7 @@ The default integration test uses synthetic credentials. To confirm the private 
 ## Remaining deployment checks
 
 - Set up a real SMTP sender, check the inbox and perform a full sign-in over HTTPS. Captured mail tests verify the recipient, not external delivery.
-- Confirm the target hosting network can reach MongoDB and SMTP. No live database migration or public deployment was performed.
+- After deployment, verify **Connect wallet** in the hosted application with a dedicated test wallet. Check a signed fictional report from both accounts.
 - Physical phones, public blockchain transactions, production load and patient-data compliance remain unverified. Use synthetic data.
 
 ## Local wallet check

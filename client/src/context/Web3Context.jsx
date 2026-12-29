@@ -1,38 +1,31 @@
 import { useContext, useEffect, useState } from 'react';
 import { AuthContext, Web3Context } from './contexts';
-import deployment from '../../../contracts/contract-address.json';
+import localDeployment from '../../../contracts/contract-address.json';
+import { reportMessage } from '../../../server/utils/reportMessage.mjs';
 
-const abi = [
-  'function admin() view returns (address)',
-  'function addRecord(string,address,string)',
-  'function getRecordByHash(string) view returns (string,address,address,uint256,string)',
-  'function getPatientRecords(address) view returns (string[])',
-  'function verifyDoctor(address) view returns (bool)'
-];
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+const sameAddress = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-const localChain = deployment.chainId === 31337;
-const networkName = localChain ? 'Hardhat (31337)' : 'chain ' + deployment.chainId;
-const localRpc = 'http://127.0.0.1:8545';
-
-async function selectNetwork(wallet, chainId) {
-  const current = () => wallet.request({ method: 'eth_chainId' });
-  if (BigInt(await current()) === BigInt(chainId)) return;
-  const switchChain = () => wallet.request({ method: 'wallet_switchEthereumChain', params: [{ chainId }] });
-  try {
-    await switchChain();
-  } catch (error) {
-    const missing = error.code === 4902 || error.data?.originalError?.code === 4902;
-    if (!missing || !localChain) throw error;
-    await wallet.request({
-      method: 'wallet_addEthereumChain',
-      params: [{
-        chainId, chainName: 'Vaidya Hardhat Local', rpcUrls: [localRpc],
-        nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }
-      }]
+async function recordsFor(api, session, patientWallet, patientHashId) {
+  const records = [];
+  if (!local) {
+    const { data } = await api.get('/ipfs/wallet/reports', { params: { patientHashId } });
+    for (const doc of data) records.push({
+      recordHash: doc.cid, ipfsHash: doc.cid, doctorWallet: doc.doctorWallet,
+      time: Date.parse(doc.createdAt), signed: true
     });
-    if (BigInt(await current()) !== BigInt(chainId)) await switchChain();
   }
-  if (BigInt(await current()) !== BigInt(chainId)) throw Error('Network did not change');
+  if (session.getPatientRecords && patientWallet) {
+    const ids = await session.getPatientRecords(patientWallet);
+    const rows = await Promise.all(ids.map(session.getRecord));
+    for (const [recordHash, , doctorWallet, seconds, ipfsHash] of rows) {
+      if (!patientHashId || sameAddress(doctorWallet, session.account)) {
+        records.push({ recordHash, doctorWallet, ipfsHash, time: Number(seconds) * 1000 });
+      }
+    }
+  }
+  return records.sort((a, b) => b.time - a.time)
+    .map(row => ({ ...row, timestamp: new Date(row.time).toLocaleString() }));
 }
 
 export function Web3Provider({ children }) {
@@ -41,81 +34,82 @@ export function Web3Provider({ children }) {
 }
 
 function WalletSession({ children }) {
+  const { user, api } = useContext(AuthContext);
   const [session, setSession] = useState(null);
   const [connecting, setConnecting] = useState(false);
   const [walletError, setWalletError] = useState('');
+  const [mobileWalletUrl, setMobileWalletUrl] = useState('');
 
   useEffect(() => {
-    const wallet = window.ethereum;
+    const wallet = session?.wallet;
     const reset = () => setSession(null);
-    wallet?.on?.('accountsChanged', reset);
-    wallet?.on?.('chainChanged', reset);
+    for (const event of ['accountsChanged', 'chainChanged', 'disconnect']) wallet?.on?.(event, reset);
     return () => {
-      wallet?.removeListener?.('accountsChanged', reset);
-      wallet?.removeListener?.('chainChanged', reset);
+      for (const event of ['accountsChanged', 'chainChanged', 'disconnect']) wallet?.removeListener?.(event, reset);
     };
-  }, []);
+  }, [session]);
 
   async function connectWallet() {
     const wallet = window.ethereum;
-    if (!wallet) {
-      setWalletError('Open this page in a wallet browser such as MetaMask to use blockchain records. Booking works without a wallet.');
+    if (!wallet?.request) {
+      setWalletError('Install a wallet extension, or open this site in the MetaMask mobile wallet browser and sign in there. Booking works without a wallet.');
+      if (!local && window.location.protocol === 'https:') {
+        setMobileWalletUrl('https://link.metamask.io/dapp/' + window.location.host + '/login');
+      }
       return;
     }
-    if (!deployment.chainId) {
-      setWalletError('The updated contract has not been configured. Deploy it and rebuild the app to enable wallet access.');
-      return;
-    }
-    if (localChain && !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) {
-      setWalletError('This build uses a laptop-only blockchain. Open Vaidya on the laptop or configure a shared test network for this site.');
-      return;
-    }
+    setMobileWalletUrl('');
     setConnecting(true);
     setWalletError('');
     let problem = 'Unlock your wallet and allow Vaidya to connect to an account.';
     try {
-      const chainId = '0x' + deployment.chainId.toString(16);
-      await wallet.request({ method: 'eth_requestAccounts' });
-      problem = localChain
-        ? 'Check that Hardhat is running on this computer and select chain 31337 with RPC ' + localRpc + ' in your wallet.'
-        : 'Select ' + networkName + ' in your wallet, then reconnect.';
-      await selectNetwork(wallet, chainId);
-      const code = await wallet.request({
-        method: 'eth_getCode', params: [deployment.MedicalRecords, 'latest']
-      });
-      if (!code || /^0x0*$/.test(code)) {
-        setWalletError('MedicalRecords was not found on ' + networkName + '. ' +
-          (localChain ? 'Use the Vaidya local chain launcher and check your wallet RPC is ' + localRpc + '.' :
-            'Check the deployed address and rebuild the client.'));
+      const [account] = await wallet.request({ method: 'eth_requestAccounts' });
+      if (!/^0x[0-9a-f]{40}$/i.test(account) || /^0x0{40}$/i.test(account)) throw Error('Missing account');
+      problem = 'Could not load the wallet settings. Refresh the site and try again.';
+      const config = local ? { ...localDeployment, mode: 'chain' } : (await api.get('/ipfs/wallet/config')).data;
+      let connected;
+      if (!local && config.mode === 'signed') {
+        connected = {
+          account, signed: true,
+          async saveSigned({ cid, patientHashId, data }) {
+            const { BrowserProvider, id, verifyMessage } = await import('ethers');
+            const signer = await new BrowserProvider(wallet).getSigner(account);
+            const message = reportMessage(id, {
+              origin: window.location.origin, doctorId: user.id || user._id, patientHashId, cid, data
+            });
+            const signature = await signer.signMessage(message);
+            if (!sameAddress(verifyMessage(message, signature), account)) throw Error('Signature mismatch');
+            await api.post('/ipfs/wallet/reports', { cid, patientHashId, data, signature });
+          }
+        };
+      } else if (config.mode === 'chain') {
+        problem = local
+          ? 'Check that Hardhat is running on this computer and select chain 31337 with RPC http://127.0.0.1:8545.'
+          : 'Enable Sepolia testnet in your wallet, select it and reconnect. Check the deployed contract if this continues.';
+        const { contractWallet } = await import('./contractWallet');
+        connected = await contractWallet(wallet, config, local);
+      } else {
+        throw Error('Unexpected wallet configuration');
+      }
+      problem = 'Your wallet account changed. Please reconnect.';
+      const [current] = await wallet.request({ method: 'eth_accounts' });
+      if (!sameAddress(connected.account, current)) throw Error('Account changed');
+      if (user.walletAddress && !sameAddress(connected.account, user.walletAddress)) {
+        setWalletError('Switch to the registered wallet ending in ' + user.walletAddress.slice(-4) + ' and reconnect.');
         return;
       }
-      problem = 'Could not load the wallet library. Refresh this page and try again.';
-      const { BrowserProvider, Contract } = await import('ethers');
-      problem = 'Check the selected account and switch to ' + networkName + ' before reconnecting.';
-      const provider = new BrowserProvider(wallet);
-      const signer = await provider.getSigner();
-      if ((await provider.getNetwork()).chainId !== BigInt(chainId)) throw Error('Wrong network');
-      const contract = new Contract(deployment.MedicalRecords, abi, signer);
-      const account = await signer.getAddress();
-      // Reject legacy contracts that do not have an administrator.
-      problem = 'The contract on ' + networkName + ' did not respond as expected. Check its version and address.';
-      await contract.admin();
       setSession({
-        account, contract,
-        isDoctor: await contract.verifyDoctor(account),
-        getRecord: hash => contract.getRecordByHash(hash),
-        getPatientRecords: address => contract.getPatientRecords(address),
-        addMedicalRecord: async (...args) => {
-          const tx = await contract.addRecord(...args);
-          return tx.wait();
-        },
+        ...connected, wallet,
+        listRecords: (patientWallet, patientHashId) => recordsFor(api, connected, patientWallet, patientHashId)
       });
     } catch (error) {
-      setSession(null);
       if (error.code === 4001 || error.code === 'ACTION_REJECTED') {
         setWalletError('Wallet connection cancelled.');
       } else if (error.code === -32002) {
         setWalletError('Open your wallet to finish the pending connection request.');
+      } else if (error.code === 'NO_CONTRACT') {
+        setWalletError(local ? 'MedicalRecords was not found on Hardhat. Start the Vaidya local chain.'
+          : 'MedicalRecords was not found on Sepolia. Ask the owner to check the contract address.');
       } else {
         setWalletError(problem);
       }
@@ -125,7 +119,7 @@ function WalletSession({ children }) {
   }
 
   return (
-    <Web3Context.Provider value={{ ...session, connecting, connectWallet, walletError }}>
+    <Web3Context.Provider value={{ ...session, connecting, connectWallet, walletError, mobileWalletUrl, disconnect: () => setSession(null) }}>
       {children}
     </Web3Context.Provider>
   );

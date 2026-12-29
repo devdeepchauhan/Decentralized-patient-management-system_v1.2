@@ -22,8 +22,8 @@ For laptop testing, run `npm.cmd --prefix server run start:local` after the firs
 
 ## Data and deployment limits
 
-Appointments work without a wallet. The optional wallet flow requires an updated contract on a network reachable by the wallet. The contract deployer controls enrollment on that network independently of the website administrator.
+Appointments work without a wallet. On a hosted site, select **Connect wallet** using a browser extension or the MetaMask phone browser. Approved doctors can sign reports with their registered wallet without gas. The API verifies the signature when saving and opening a signed report.
 
-The report API stores text in MongoDB with access checks for the author and intended patient. The app generates random blockchain references. They cannot verify the integrity of a document. Wallet addresses, timestamps and references on public networks are public. The app has no end-to-end document encryption.
+Report text stays in MongoDB. Access is limited to the author and intended patient. There is no end-to-end document encryption. Local Hardhat and optional hosted Sepolia store random report references on-chain. These references alone do not verify document integrity. On public networks, wallet addresses, timestamps and references are public. The contract administrator enrolls approved doctors separately.
 
 Use synthetic data. Hosting preparation and functional tests do not establish readiness for real patient data. Review privacy, staff access, auditing, backups and incident response before handling such data.

@@ -45,7 +45,7 @@ function Booking({ doctors, onBook, onCancel }) {
 
 function Records({ doctors }) {
   const wallet = useContext(Web3Context);
-  const { account, getPatientRecords, getRecord } = wallet || {};
+  const { account, listRecords } = wallet;
   const [records, setRecords] = useState(null);
   const [selected, setSelected] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -53,24 +53,26 @@ function Records({ doctors }) {
   useEffect(() => {
     if (!account) return;
     let active = true;
-    async function load() {
-      const hashes = await getPatientRecords(account);
-      const rows = await Promise.all(hashes.map(hash => getRecord(hash)));
-      if (active) setRecords(rows.reverse().map(([recordHash, , doctorWallet, seconds, ipfsHash]) => ({
-        recordHash, doctorWallet, ipfsHash, timestamp: new Date(Number(seconds) * 1000).toLocaleString(),
-      })));
-    }
-    load().catch(() => { if (active) setFailed(true); });
+    listRecords(account).then(rows => { if (active) setRecords(rows); })
+      .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [account, getPatientRecords, getRecord]);
+  }, [account, listRecords]);
 
   return (
     <section className="card">
       <h2 className="text-xl font-bold mb-4">Medical timeline</h2>
+      {account && <div className="mb-4 rounded-xl bg-slate-100 p-3 text-sm dark:bg-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <strong className="text-teal-700 dark:text-teal-300">Connected · {account.slice(0, 6)}…{account.slice(-4)}</strong>
+          <button className="underline" onClick={wallet.disconnect}>Disconnect</button>
+        </div>
+        <p className="mt-1">{wallet.signed ? 'Wallet-signed reports are stored in Vaidya. No network switch or gas fee.' : wallet.network}</p>
+      </div>}
       {!account ? <>
         <p className="mb-4">Connect your patient wallet to view your records. You can book visits without it.</p>
         <button className="btn-primary" disabled={wallet.connecting} onClick={wallet.connectWallet}>{wallet.connecting ? 'Connecting…' : 'Connect wallet'}</button>
         {wallet.walletError && <p className="mt-3" role="alert">{wallet.walletError}</p>}
+        {wallet.mobileWalletUrl && <a className="block underline mt-3" href={wallet.mobileWalletUrl} referrerPolicy="no-referrer">Open in MetaMask</a>}
       </> : failed ? <p role="alert">Unable to load records for this wallet.</p>
         : !records ? <p role="status">Loading records…</p>
         : !records.length ? <p>No records found for this wallet.</p>
@@ -82,8 +84,8 @@ function Records({ doctors }) {
               <FileText className="size-10 shrink-0 text-teal-700 bg-teal-50 rounded-xl p-2" />
               <span className="flex-1">
                 <span className="block text-sm text-slate-500 dark:text-slate-300">{record.timestamp}</span>
-                <strong>{doctor ? 'Dr. ' + doctor.name : record.doctorWallet}</strong>
-                <span className="block text-sm font-semibold text-blue-700 dark:text-blue-300">View report</span>
+                <strong>{doctor ? 'Dr. ' + doctor.name : record.doctorWallet?.slice(0, 8) + '…' + record.doctorWallet?.slice(-4)}</strong>
+                <span className="block text-sm font-semibold text-blue-700 dark:text-blue-300">{record.signed ? 'View signed report' : 'View report'}</span>
               </span>
               <ChevronRight className="shrink-0" />
             </button>

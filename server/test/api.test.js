@@ -9,6 +9,9 @@ const Session = require('../models/Session');
 const { createApp } = require('../app');
 const { validateConfig } = require('../config');
 const { digest } = require('../middleware/auth');
+const { Wallet, id } = require('ethers');
+const { reportMessage } = require('../utils/reportMessage.mjs');
+const MockIPFS = require('../models/MockIPFS');
 
 const password = 'Synthetic account password';
 const owner = { email: 'owner@example.invalid', password: 'Synthetic owner password' };
@@ -33,6 +36,7 @@ before(async () => {
     SMTP_HOST: 'smtp.example.invalid', SMTP_EMAIL: 'mail@example.invalid', SMTP_PASSWORD: 'fixture',
     SMTP_PORT: '587', FROM_EMAIL: 'mail@example.invalid'
   });
+  delete process.env.SEPOLIA_MEDICAL_RECORDS_ADDRESS;
   validateConfig();
   await mongoose.connect(db.getUri());
   server = await new Promise(resolve => {
@@ -244,6 +248,51 @@ test('doctor and nurse registration require professional approval before clinica
     await call('/admin/verification/' + request._id, 200, admin, { status: 'Verified' }, 'PUT');
     assert.equal((await call('/auth/user', 200, actor)).isVerified, true);
     await call('/appointments', 200, actor);
+  }
+});
+
+test('hosted reports require an approved doctor and a signature bound to this report and patient', async () => {
+  const wallet = Wallet.createRandom();
+  const wrongWallet = Wallet.createRandom();
+  const data = JSON.stringify({ diagnosis: 'Fictional diagnosis', prescription: 'Test notes' });
+  const body = { patientHashId: 'sample', cid: 'DOC-' + 'a'.repeat(32), data };
+  const msg = reportMessage(id, { ...body, origin: process.env.APP_ORIGIN, doctorId: doctor.id });
+  assert.ok(!msg.includes('Fictional diagnosis'));
+  body.signature = await wallet.signMessage(msg);
+  await User.findByIdAndUpdate(doctor.id, { walletAddress: wallet.address });
+  const endpoint = '/ipfs/wallet/reports';
+  try {
+    assert.equal((await call('/ipfs/wallet/config', 200, patient)).mode, 'signed');
+    await call(endpoint, 401);
+    await call(endpoint, 403, staff);
+    await call(endpoint, 403, patient, body);
+    await call(endpoint, 403, doctor, { ...body, signature: await wrongWallet.signMessage(msg) });
+    await call(endpoint, 403, doctor, { ...body, patientHashId: 'another' });
+    await call(endpoint, 403, doctor, { ...body, data: data + ' ' });
+    await call(endpoint, 403, doctor, { ...body, cid: 'DOC-' + 'b'.repeat(32) });
+    await User.findByIdAndUpdate(doctor.id, { isVerified: false });
+    await call(endpoint, 403, doctor, body);
+    await User.findByIdAndUpdate(doctor.id, { isVerified: true });
+    await call(endpoint, 201, doctor, body);
+    await call(endpoint, 409, doctor, body);
+    assert.equal((await call(endpoint, 200, patient)).rows[0].cid, body.cid);
+    assert.equal((await call(endpoint + '?patientHashId=sample', 200, stranger)).rows.length, 0);
+    assert.equal((await call(endpoint + '?patientHashId=sample', 200, doctor)).rows.length, 1);
+    assert.equal((await call(endpoint + '?patientHashId=another', 200, doctor)).rows.length, 0);
+    await call('/ipfs/' + body.cid, 404, stranger);
+    assert.equal((await call('/ipfs/' + body.cid, 200, patient)).signatureVerified, true);
+    await MockIPFS.updateOne({ cid: body.cid }, { data: 'changed' });
+    await call('/ipfs/' + body.cid, 409, patient);
+    process.env.SEPOLIA_MEDICAL_RECORDS_ADDRESS = 'invalid';
+    await call('/ipfs/wallet/config', 503, patient);
+    process.env.SEPOLIA_MEDICAL_RECORDS_ADDRESS = wallet.address;
+    const config = await call('/ipfs/wallet/config', 200, patient);
+    assert.equal(config.chainId, 11155111);
+    assert.equal(config.MedicalRecords, wallet.address);
+    await call(endpoint, 409, doctor, body);
+  } finally {
+    delete process.env.SEPOLIA_MEDICAL_RECORDS_ADDRESS;
+    await User.findByIdAndUpdate(doctor.id, { $set: { isVerified: true }, $unset: { walletAddress: 1 } });
   }
 });
 

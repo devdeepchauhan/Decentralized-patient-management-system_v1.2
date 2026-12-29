@@ -84,7 +84,7 @@ npm --prefix server start
 - Build the Docker image locally with `docker build -t vaidya .` if desired. Supply secrets at runtime. Never put them into build arguments or public Vite variables.
 - Verify a real owner login through the public HTTPS URL. Refresh, log out and reopen `/dashboard/admin` to confirm redirection. Check that a patient account cannot access that page.
 
-## 4. Optional blockchain features
+## 4. Wallets and optional blockchain features
 
 ### Test on this laptop
 
@@ -107,7 +107,7 @@ Use test accounts only. Reading records requires no funds. A doctor needs a regi
 
 ### Other devices and hosting
 
-The checked-in address currently targets a local Hardhat chain. It does not make the local node available to public visitors. To use a shared network, deploy the updated MedicalRecords contract with the intended deployer, then rebuild the client using the generated `contracts/contract-address.json`. Keep private keys out of the web host and image. Enroll approved doctors separately with `contracts/scripts/enroll.js` and the appropriate network. Never expose an unlocked development RPC server publicly. Follow the [optional testnet procedure](FREE_HOSTING.md#6-optional-wallet-access-from-other-devices) for a phone or public website.
+On the HTTPS website, open Vaidya with a wallet extension or in the MetaMask phone browser. Sign in as a patient or approved doctor and select **Connect wallet**. Choose your registered wallet if you added one. Hosted reports use wallet signatures and MongoDB by default. No test ETH is required. See the [phone walkthrough and optional Sepolia setup](FREE_HOSTING.md#6-optional-wallet-access-from-other-devices).
 
 ## Existing installations
 

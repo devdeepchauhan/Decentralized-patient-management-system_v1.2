@@ -1,8 +1,8 @@
 # Host Vaidya on free tiers
 
-Use **one Render web service**, **one MongoDB Atlas Free cluster** and **Brevo SMTP on port 2525**. The current Dockerfile builds React and serves it through Express on the same HTTPS address. You can start with login, hospital search, verification and scheduling. The wallet feature needs a separate testnet deployment.
+Use **one Render web service**, **one MongoDB Atlas Free cluster** and **Brevo SMTP on port 2525**. The current Dockerfile builds React and serves it through Express on the same HTTPS address. You can start with login, hospital search, verification and scheduling. Hosted wallet connections and signed reports work without a blockchain deployment.
 
-This is a student project setup for fictional accounts and records. No public deployment has been made. Local users, appointments and wallet funds will not appear on the hosted site.
+This is a student project setup for fictional accounts and records. Local users, appointments and wallet funds will not appear on the hosted site.
 
 ## 1 Prepare a private repository
 
@@ -91,22 +91,32 @@ A fresh database has no hospital directory or doctors. The owner-only hospital A
 
 ## 6 Optional wallet access from other devices
 
-The current browser build expects Hardhat chain 31337 on the laptop. It blocks local-chain connections from a public hostname. A phone's loopback address points to the phone. Never expose the development RPC server or upload the local chain keys.
+### Connect on Render
 
-To show the wallet flow publicly, [Ethereum recommends Sepolia for application testing](https://ethereum.org/en/developers/docs/networks/). Use dedicated test wallets and obtain faucet ETH for both deployment and doctor writes. Faucet access and free RPC quotas vary. Public transactions expose addresses, timestamps and references. Use synthetic data only.
+Leave `SEPOLIA_MEDICAL_RECORDS_ADDRESS` unset for the default hosted mode. Use a dedicated test wallet. Sign in as a patient or approved doctor and select **Connect wallet**. Approve the account request in your browser extension. If you registered a wallet address, select that same account.
 
-Run these commands **on your development laptop in a separate deployment branch or checkout**. Set `SEPOLIA_RPC_URL` and `PRIVATE_KEY` only in the ignored `contracts/.env`. The key must belong to the dedicated test deployer. The deploy script overwrites contracts/contract-address.json.
+On Android or iPhone, open the public HTTPS login URL in the MetaMask browser. If your regular browser has no wallet, select **Connect wallet** and then **Open in MetaMask**. Sign in again inside MetaMask and connect. The [MetaMask link](https://docs.metamask.com/metamask-connect/evm/guides/metamask-exclusive/use-deeplinks/) passes only the public login address.
+
+To test a report, sign in as the verified doctor, search by the fictional patient's ID, enter a diagnosis and notes, then select **Sign and save report**. Review the site and document ID in the wallet message. The wallet receives a digest of the report. Vaidya verifies the doctor's signature and stores the report and signature in MongoDB. The patient can then connect and open **View signed report**. The signed-in account determines read access. This mode needs no ETH, network switch or blockchain transaction.
+
+### Optional Sepolia transactions
+
+[Ethereum recommends Sepolia for application testing](https://ethereum.org/en/developers/docs/networks/). This mode uses the administrator-controlled MedicalRecords contract to record public references. Use fictional data and dedicated test wallets. Addresses, timestamps and references are public. The deployer and writing doctors need Sepolia test ETH.
+
+Keep `SEPOLIA_RPC_URL` and the dedicated test deployer's `PRIVATE_KEY` only in the ignored `contracts/.env` on your development computer. Never share them with the website or publish your laptop's development RPC. Run these commands only when you intend to deploy the contract and enroll a verified doctor. Both actions send test transactions.
 
 ```powershell
 Set-Location contracts
 npm.cmd ci
 npm.cmd test -- --network hardhat
 npx.cmd hardhat run scripts/deploy.js --network sepolia
+# Use the public address printed by the deploy command.
+$env:SEPOLIA_MEDICAL_RECORDS_ADDRESS = 'REPLACE_WITH_DEPLOYED_CONTRACT_ADDRESS'
 $env:DOCTOR_ADDRESS = 'REPLACE_WITH_REGISTERED_PUBLIC_TEST_WALLET'
 npx.cmd hardhat run scripts/enroll.js --network sepolia
 ```
 
-Confirm the generated chain ID is 11155111. Commit the public address JSON to the deployed branch and rebuild the service. Keep the local branch on 31337. Use a test patient who registered with a linked wallet so a doctor can add a report. Website approval and contract enrollment are separate. On a phone, use a wallet browser with Sepolia enabled. Confirm the connected address matches the registered doctor address before writing a fictional report.
+In **Render → Vaidya → Environment**, set `SEPOLIA_MEDICAL_RECORDS_ADDRESS` to the same public contract address and deploy the service. This leaves the laptop configuration unchanged. Reconnect with Sepolia enabled (chain 11155111). Use a patient with a linked test wallet. Website approval and contract enrollment are separate. Earlier signed reports remain available alongside contract records. Removing the setting restores signed mode and hides the contract timeline until re-enabled.
 
 ## Free plan limits and common failures
 
