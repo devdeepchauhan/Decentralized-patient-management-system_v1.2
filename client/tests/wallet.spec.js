@@ -107,8 +107,8 @@ test('hosted doctor signs one report with no on-chain transaction', async ({ pag
 for (const [name, options, message] of [
   ['wrong registered account', { mismatch: true }, 'registered wallet'],
   ['rejected connection', { reject: true }, 'cancelled'],
-  ['missing Sepolia contract', { network: 'sepolia' }, 'not found on Sepolia'],
-  ['missing local contract', { network: 'local' }, 'not found on Hardhat']
+  ['legacy hosted contract', { network: 'sepolia' }, 'wallet settings'],
+  ['legacy local contract', { network: 'local' }, 'wallet settings']
 ]) {
   test(name + ' does not show a connected timeline', async ({ page }) => {
     const { requests } = await setup(page, options);
@@ -116,7 +116,8 @@ for (const [name, options, message] of [
     expect(requests).not.toContain('/api/ipfs/wallet/reports');
     if (options.network) {
       expect(await page.evaluate(() => window.ethereum.request({ method: 'eth_chainId' })))
-        .toBe(options.network === 'local' ? '0x7a69' : '0xaa36a7');
+        .toBe('0x1');
+      expect(await page.evaluate(() => window.ethereum.calls)).not.toContain('wallet_switchEthereumChain');
     }
   });
 }

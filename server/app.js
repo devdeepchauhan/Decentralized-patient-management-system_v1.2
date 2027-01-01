@@ -6,8 +6,9 @@ const mongoose = require('mongoose');
 
 const frontend = path.resolve(__dirname, '../client/dist');
 
-function createApp() {
+function createApp({ registry = null } = {}) {
   const app = express();
+  app.locals.registry = registry;
   const production = process.env.NODE_ENV === 'production';
   if (process.env.TRUST_PROXY_HOPS) app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS));
   app.use(helmet({
@@ -31,7 +32,7 @@ function createApp() {
     next();
   }, cookieParser(), express.json({ limit: '100kb' }));
 
-  for (const route of ['auth', 'appointments', 'ipfs', 'verification', 'hospitals']) {
+  for (const route of ['auth', 'appointments', 'ipfs', 'reports', 'verification', 'hospitals']) {
     app.use('/api/' + route, require('./routes/' + route));
   }
   app.use('/api/admin', require('./routes/admin'));

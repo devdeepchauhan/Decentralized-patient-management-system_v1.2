@@ -14,6 +14,7 @@ const DashboardNurse = React.lazy(() => import('./pages/DashboardNurse'));
 const DashboardAdmin = React.lazy(() => import('./pages/DashboardAdmin'));
 const DashboardStaff = React.lazy(() => import('./pages/DashboardStaff'));
 const Verification = React.lazy(() => import('./pages/Verification'));
+const PublicReports = React.lazy(() => import('./pages/PublicReports'));
 const Hospitals = React.lazy(() => import('./pages/Hospitals'));
 
 const ProtectedRoute = ({ children, allowedRoles, requireVerification = false }) => {
@@ -42,6 +43,7 @@ function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
                 <Route path="/" element={<Home />} />
                 <Route path="/login" element={<Login />} />
+                <Route path="/reports/:publicId?" element={<PublicReports />} />
                 <Route path="/hospitals" element={<Hospitals />} />
 
                 <Route path="/verification" element={

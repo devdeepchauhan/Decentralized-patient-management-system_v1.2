@@ -1,29 +1,25 @@
-const hre = require("hardhat");
-const fs = require("fs");
-const path = require("path");
+const { ethers, network } = require('hardhat');
+const deployment = require('../contract-address.json');
 
 async function main() {
-  const chainId = Number((await hre.ethers.provider.getNetwork()).chainId);
-  if (![31337, 11155111].includes(chainId)) throw Error('Use Hardhat or Sepolia.');
-  const Contract = await hre.ethers.getContractFactory("MedicalRecords");
-  console.log("Deploying MedicalRecords...");
-  const contract = await Contract.deploy();
-
-  await contract.waitForDeployment();
-  const address = await contract.getAddress();
-  console.log("MedicalRecords deployed to:", address);
-
-  // A hosted deployment must never replace the laptop's Hardhat address.
-  if (chainId === 11155111) {
-    console.log('SEPOLIA_MEDICAL_RECORDS_ADDRESS=' + address);
-    return;
+  const chain = (await ethers.provider.getNetwork()).chainId;
+  const local = network.name === 'localhost' && chain === 31337n;
+  if (!local && (network.name !== 'sepolia' || chain !== 11155111n)) throw Error('Use localhost or Sepolia.');
+  const [owner, localRelay] = await ethers.getSigners();
+  if (!owner) throw Error('Missing deployment account.');
+  const relay = local ? localRelay.address : ethers.getAddress(process.env.RELAYER_ADDRESS);
+  if (relay === ethers.ZeroAddress || relay === owner.address) throw Error('Use a separate, dedicated relayer.');
+  if (local && (await ethers.provider.getCode(deployment.PublicReports)) !== '0x') {
+    throw Error('The local node deploys PublicReports automatically. Restart the disposable node if needed.');
   }
-  const addressPath = path.join(__dirname, "..", "contract-address.json");
-  fs.writeFileSync(addressPath, JSON.stringify({ MedicalRecords: address, chainId }, null, 2));
-  console.log(`Saved contract address to ${addressPath}`);
+  const contract = await ethers.deployContract('PublicReports', [relay]);
+  await contract.waitForDeployment();
+  if (await contract.publisher() !== relay) throw Error('Unexpected publisher.');
+  const address = await contract.getAddress();
+  console.log(local ? 'Local PublicReports ' + address : 'SEPOLIA_MEDICAL_RECORDS_ADDRESS=' + address);
 }
 
-main().catch((error) => {
-  console.error(error);
+main().catch(() => {
+  console.error('Deployment failed. Check the RPC, network, funded deployer and distinct public RELAYER_ADDRESS.');
   process.exitCode = 1;
 });

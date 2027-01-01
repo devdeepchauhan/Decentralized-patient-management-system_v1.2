@@ -5,9 +5,11 @@
 | Check | Result | Scope |
 | --- | --- | --- |
 | Server API | 15 passed | Registration, credential checks, five roles, single-use email codes, owner-only access, verification decisions, session revocation, rate limits, appointment and document permissions, signature validation and rejection of duplicate or altered reports |
-| Mobile browser suite | 34 passed | Seventeen cases each in Chromium and WebKit. Includes 320 px screens, all five portals, OTP entry, booking, anonymous admin redirect and removal of the public demo. API responses and injected wallets are simulated in this suite. |
+| Mobile browser suite | 38 passed | Nineteen cases each in Chromium and WebKit. Includes 320 px screens, all five portals, OTP entry, booking, anonymous admin redirect and public summary lookup, disabled sharing and removal of the public demo. API responses and injected wallets are simulated in this suite. |
 | Hosted wallet integration | Passed locally | A Chromium doctor signed a fictional report. Express verified the signature and saved it in disposable MongoDB. A WebKit patient opened that same report. An intercepted HTTPS test origin, synthetic sessions and disposable wallet keys were used. |
-| MedicalRecords | 5 passed | Local Hardhat tests cover administrator-only enrollment, approved writes, duplicate IDs and invalid records. |
+| PublicReports | 4 passed | Relayer-only writes, valid categories, immutable IDs, paging and transaction contents |
+| Publication integration | Passed locally | Hardhat, disposable MongoDB, Express and the production bundle. Chromium signed a fictional report, WebKit approved it and a signed-out browser opened it. The test matched the relayer, exact calldata, public response and duplicate handling. |
+| Legacy MedicalRecords | 5 passed | Local Hardhat tests cover administrator-only enrollment, approved writes, duplicate IDs and invalid records. |
 | Owner integration | Both engines passed | Built frontend served by Express, disposable MongoDB and captured email. Sign-in required a password and OTP. Refresh retained the session, logout revoked it and a direct admin URL then redirected to login. |
 | Client | Passed | ESLint and production build |
 | Dependency check | Passed | npm reported zero known vulnerabilities in the client and server checks. Both use ethers 6.18.0. The separate Hardhat development project is outside this check. |
@@ -30,6 +32,8 @@ npm.cmd --prefix contracts test -- --network hardhat
 Set-Location client
 npx.cmd playwright install chromium webkit
 npm.cmd run test:mobile
+Set-Location ../contracts
+npm.cmd run test:reports
 Set-Location ../server
 npm.cmd run test:owner
 ```
@@ -44,4 +48,4 @@ The default integration test uses synthetic credentials. To confirm the private 
 
 ## Local wallet check
 
-The local website and chain 31337 responded on loopback. MedicalRecords was deployed and the administrator and doctor checks returned successfully. Chromium and WebKit used a simulated injected wallet and synthetic patient account to test adding the network, switching to it, reading the live local contract and reporting a missing contract. No personal wallet, public deployment or real funds were used.
+A fresh local node on chain 31337 deployed PublicReports. The server used its real loopback RPC configuration to publish and read back a fictional summary. Direct doctor transactions with patient wallet addresses are retired. Clinical confidentiality, public deployment, external RPC reliability and the accuracy of submitted information remain outside these tests.

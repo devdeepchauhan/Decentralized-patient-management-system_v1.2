@@ -3,7 +3,6 @@ WORKDIR /app/client
 COPY client/package*.json ./
 RUN npm ci
 COPY client/ ./
-COPY contracts/contract-address.json /app/contracts/contract-address.json
 COPY server/utils/reportMessage.mjs /app/server/utils/reportMessage.mjs
 RUN npm run build
 

@@ -129,7 +129,7 @@ router.get('/patients/search/:hashId', auth, verifiedCheck, async (req, res) => 
     if (req.user.role !== 'DOCTOR') {
       return res.status(403).json({ msg: 'Not authorized' });
     }
-    const patient = await User.findOne({ hashId: req.params.hashId, role: 'PATIENT' }).select('-password');
+    const patient = await User.findOne({ hashId: req.params.hashId, role: 'PATIENT' }).select('name email hashId');
     if (!patient) {
       return res.status(404).json({ msg: 'Patient not found' });
     }

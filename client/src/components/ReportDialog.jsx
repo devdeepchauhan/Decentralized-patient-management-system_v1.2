@@ -1,6 +1,8 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { AuthContext } from '../context/contexts';
 
+import Publication from './Publication';
+
 export default function ReportDialog({ record, onClose }) {
   const auth = useContext(AuthContext);
   const dialog = useRef(null);
@@ -18,7 +20,7 @@ export default function ReportDialog({ record, onClose }) {
     auth.api.get('/ipfs/' + encodeURIComponent(record.ipfsHash), { signal: controller.signal })
       .then(({ data }) => {
         if (record.signed && data.signatureVerified !== true) throw Error('Unverified report');
-        setReport(JSON.parse(data.data));
+        setReport({ ...JSON.parse(data.data), details: data });
       })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
@@ -40,6 +42,8 @@ export default function ReportDialog({ record, onClose }) {
           <dd className="whitespace-pre-wrap">{report.prescription}</dd>
         </dl>
       ) : <p role="status">Loading report…</p>}
+      {report?.summary && report.details.signatureVerified && !failed &&
+        <Publication cid={record.ipfsHash} summary={report.summary} details={report.details} />}
       <details className="mt-5 rounded-xl bg-slate-100 dark:bg-slate-900 p-3 text-sm">
         <summary className="cursor-pointer font-semibold">Record details</summary>
         <p className="mt-2">Record ID · {record.recordHash}</p>

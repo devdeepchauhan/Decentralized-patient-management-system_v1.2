@@ -1,11 +1,12 @@
 const { ethers } = require('hardhat');
-const local = require('../contract-address.json');
+// Legacy deployments only. PublicReports has no doctor enrollment transaction.
 
 async function main() {
   const chainId = Number((await ethers.provider.getNetwork()).chainId);
-  const address = chainId === 11155111 ? process.env.SEPOLIA_MEDICAL_RECORDS_ADDRESS :
-    chainId === 31337 && local.chainId === chainId ? local.MedicalRecords : null;
-  if (!address) throw Error('Check the network and SEPOLIA_MEDICAL_RECORDS_ADDRESS.');
+  const address = process.env.LEGACY_MEDICAL_RECORDS_ADDRESS;
+  if (!address || ![31337, 11155111].includes(chainId)) {
+    throw Error('PublicReports uses approval in Vaidya. Only old contracts support wallet enrollment.');
+  }
   const doctor = ethers.getAddress(process.env.DOCTOR_ADDRESS);
   const records = await ethers.getContractAt('MedicalRecords', ethers.getAddress(address));
   const [deployer] = await ethers.getSigners();

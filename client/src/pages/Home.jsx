@@ -26,12 +26,15 @@ const Home = () => {
       <nav className="fixed w-full z-50 top-0 transition-all duration-300 bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl border-b border-slate-200/50 dark:border-slate-800/50">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 sm:h-20 flex items-center justify-between">
           <div className="flex items-center space-x-1 sm:space-x-3 group cursor-pointer">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-tr from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg transform group-hover:rotate-12 transition-transform duration-300">
+            <div className="hidden min-[360px]:flex w-8 h-8 sm:w-10 sm:h-10 bg-gradient-to-tr from-blue-500 to-indigo-600 rounded-xl items-center justify-center shadow-lg transform group-hover:rotate-12 transition-transform duration-300">
               <HeartPulse className="w-6 h-6 text-white" />
             </div>
-            <span className="text-xl sm:text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-blue-700 to-indigo-700 dark:from-blue-400 dark:to-indigo-400 tracking-tight">Vaidya</span>
+            <span className="text-base sm:text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-blue-700 to-indigo-700 dark:from-blue-400 dark:to-indigo-400 tracking-tight">Vaidya</span>
           </div>
-          <div className="flex items-center gap-3 sm:gap-5">
+          <div className="flex items-center gap-2 sm:gap-5">
+            <Link to="/reports" className="text-sm sm:text-base font-semibold text-teal-800 dark:text-teal-300 hover:underline">
+              <span className="hidden sm:inline">Public </span>Reports
+            </Link>
             <Link to="/hospitals" className="text-sm sm:text-base text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 font-medium transition-colors">
               <span className="hidden sm:inline">Find </span>Hospitals
             </Link>
@@ -93,7 +96,7 @@ const Home = () => {
         <div className="max-w-7xl mx-auto px-6">
           <div className="text-center mb-16">
              <h2 className="text-3xl md:text-4xl font-bold text-slate-900 dark:text-white mb-4">How Vaidya works</h2>
-             <p className="text-slate-500 dark:text-slate-400 max-w-2xl mx-auto">Book visits without a wallet. Connect one to view your report history. Use fictional data only.</p>
+             <p className="text-slate-500 dark:text-slate-400 max-w-2xl mx-auto">Book visits and read your signed reports with your Vaidya account. Use fictional data only.</p>
           </div>
           
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -102,7 +105,7 @@ const Home = () => {
                 <ShieldCheck className="w-8 h-8" />
               </div>
               <h3 className="text-xl font-bold mb-3 text-slate-800 dark:text-slate-100">Record history</h3>
-              <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">Approved doctors use their registered wallets to sign reports or add record references on a configured test network.</p>
+              <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">Approved doctors sign private reports. Patients choose whether to share a separate three-field summary.</p>
             </div>
             
             <div className="bg-slate-50 dark:bg-slate-800/50 p-8 rounded-3xl border border-slate-100 dark:border-slate-700/50 text-center flex flex-col items-center hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group">
@@ -110,7 +113,7 @@ const Home = () => {
                 <Database className="w-8 h-8" />
               </div>
               <h3 className="text-xl font-bold mb-3 text-slate-800 dark:text-slate-100">Report storage</h3>
-              <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">Report text stays in the application database. Blockchain entries contain references and wallet metadata.</p>
+              <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-medium">The full report stays in Vaidya. Public summaries use a random report ID and a shared publishing account.</p>
             </div>
             
             <div className="bg-slate-50 dark:bg-slate-800/50 p-8 rounded-3xl border border-slate-100 dark:border-slate-700/50 text-center flex flex-col items-center hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group">

@@ -22,10 +22,25 @@ const MockIPFSSchema = new mongoose.Schema({
     }, { _id: false }),
     default: undefined
   },
+  // The link between a private record and a random public ID stays in MongoDB.
+  publication: {
+    type: new mongoose.Schema({
+      publicId: { type: String, required: true },
+      chainId: { type: Number, required: true },
+      contract: { type: String, required: true },
+      consentedAt: { type: Date, required: true },
+      attemptedAt: { type: Date, required: true },
+      txHash: String,
+      confirmed: { type: Boolean, default: false }
+    }, { _id: false }),
+    default: undefined
+  },
   createdAt: {
     type: Date,
     default: Date.now
   }
 });
+
+MockIPFSSchema.index({ 'publication.publicId': 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('MockIPFS', MockIPFSSchema);

@@ -94,21 +94,13 @@ For the local setup, keep the website running and open a second VS Code terminal
 npm.cmd --prefix contracts run start:local
 ```
 
-This starts a new local Hardhat chain and deploys MedicalRecords at the address expected by this build. Keep the terminal running. Open [Vaidya](http://127.0.0.1:5000/login) on the same computer using a browser with a wallet extension. Sign in as a patient or approved doctor, then select **Connect wallet**. Review the network prompt. If your wallet needs manual configuration, use these settings.
+This starts a fresh Hardhat chain on loopback (31337) and deploys PublicReports. Keep both terminals running. Use `npm.cmd --prefix server run start:local` for the local server. The server uses a disposable Hardhat relayer on this laptop. Keep its RPC on 127.0.0.1.
 
-| Setting | Value |
-| --- | --- |
-| Name | Vaidya Hardhat Local |
-| RPC URL | http://127.0.0.1:8545 |
-| Chain ID | 31337 |
-| Currency | ETH |
+1. A verified doctor signs in at [Vaidya](http://127.0.0.1:5000/login) and connects their registered wallet. The wallet signs a message without switching networks or spending ETH.
+2. Search by the fictional patient's ID. Fill in the private report, enable **Propose a public summary**, choose all three categories and sign.
+3. In a separate browser session the patient opens **View private reports** and **View signed report**. Only the patient can approve publication.
+4. Open [Public reports](http://127.0.0.1:5000/reports) without a login. Compare the displayed categories with the preview. The contract stores three codes and a fresh public ID.
 
-Use test accounts only. Reading records requires no funds. A doctor needs a registered, enrolled wallet and test ETH to write. Restarting Hardhat resets blockchain records and doctor enrollment even though local MongoDB persists. Do not start a second node on the same port.
+Restarting Hardhat clears the local chain. The private MongoDB database persists. A new demonstration after a reset should use a new fictional report. The site can continue saving private reports during a chain outage.
 
-### Other devices and hosting
-
-On the HTTPS website, open Vaidya with a wallet extension or in the MetaMask phone browser. Sign in as a patient or approved doctor and select **Connect wallet**. Choose your registered wallet if you added one. Hosted reports use wallet signatures and MongoDB by default. No test ETH is required. See the [phone walkthrough and optional Sepolia setup](FREE_HOSTING.md#6-optional-wallet-access-from-other-devices).
-
-## Existing installations
-
-Old JWT tokens and old plaintext OTP documents no longer authorize requests. Prior database ADMIN records do not grant access. Reconcile any prior privileged accounts and remove obsolete OTP data under your retention policy. Old ownerless mock reports stay inaccessible until ownership is verified. No remote data migration is performed by the setup script.
+See the [hackathon walkthrough](HACKATHON.md) for a test without credentials and the [Sepolia instructions](FREE_HOSTING.md#6-optional-wallet-access-from-other-devices) for a shared deployment.

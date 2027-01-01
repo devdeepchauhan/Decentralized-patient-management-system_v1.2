@@ -227,7 +227,8 @@ test('staff can schedule for a patient, unverified doctors cannot see visits', a
 
 test('only the author and intended patient can retrieve the sample document', async () => {
   const data = JSON.stringify({ diagnosis: 'Sample visit' });
-  await call('/ipfs/upload', 200, doctor, { cid: 'sample-doc', data, patientHashId: 'sample' });
+  await call('/ipfs/upload', 410, doctor, { cid: 'sample-doc', data, patientHashId: 'sample' });
+  await MockIPFS.create({ cid: 'sample-doc', data, doctor: doctor.id, patient: patient.id });
   for (const actor of [patient, doctor]) assert.equal((await call('/ipfs/sample-doc', 200, actor)).data, data);
   await call('/ipfs/sample-doc', 404, stranger);
   await call('/ipfs/sample-doc', 403, staff);
@@ -283,13 +284,9 @@ test('hosted reports require an approved doctor and a signature bound to this re
     assert.equal((await call('/ipfs/' + body.cid, 200, patient)).signatureVerified, true);
     await MockIPFS.updateOne({ cid: body.cid }, { data: 'changed' });
     await call('/ipfs/' + body.cid, 409, patient);
-    process.env.SEPOLIA_MEDICAL_RECORDS_ADDRESS = 'invalid';
-    await call('/ipfs/wallet/config', 503, patient);
-    process.env.SEPOLIA_MEDICAL_RECORDS_ADDRESS = wallet.address;
-    const config = await call('/ipfs/wallet/config', 200, patient);
-    assert.equal(config.chainId, 11155111);
-    assert.equal(config.MedicalRecords, wallet.address);
-    await call(endpoint, 409, doctor, body);
+    assert.equal((await call('/reports', 200)).target, null);
+    await call('/reports/publish', 503, patient, {});
+    await call('/reports/publish', 403, doctor, {});
   } finally {
     delete process.env.SEPOLIA_MEDICAL_RECORDS_ADDRESS;
     await User.findByIdAndUpdate(doctor.id, { $set: { isVerified: true }, $unset: { walletAddress: 1 } });

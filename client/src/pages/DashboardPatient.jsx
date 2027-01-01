@@ -46,17 +46,18 @@ function Booking({ doctors, onBook, onCancel }) {
 function Records({ doctors }) {
   const wallet = useContext(Web3Context);
   const { account, listRecords } = wallet;
+  const [opened, setOpened] = useState(false);
   const [records, setRecords] = useState(null);
   const [selected, setSelected] = useState(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (!account) return;
+    if (!account && !opened) return;
     let active = true;
-    listRecords(account).then(rows => { if (active) setRecords(rows); })
+    listRecords().then(rows => { if (active) setRecords(rows); })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [account, listRecords]);
+  }, [account, listRecords, opened]);
 
   return (
     <section className="card">
@@ -66,16 +67,17 @@ function Records({ doctors }) {
           <strong className="text-teal-700 dark:text-teal-300">Connected · {account.slice(0, 6)}…{account.slice(-4)}</strong>
           <button className="underline" onClick={wallet.disconnect}>Disconnect</button>
         </div>
-        <p className="mt-1">{wallet.signed ? 'Wallet-signed reports are stored in Vaidya. No network switch or gas fee.' : wallet.network}</p>
+        <p className="mt-1">Only you can approve a proposed public summary. Your wallet never sends a transaction.</p>
       </div>}
-      {!account ? <>
-        <p className="mb-4">Connect your patient wallet to view your records. You can book visits without it.</p>
-        <button className="btn-primary" disabled={wallet.connecting} onClick={wallet.connectWallet}>{wallet.connecting ? 'Connecting…' : 'Connect wallet'}</button>
+      {!account && !opened ? <>
+        <p className="mb-4">Open your doctor’s signed reports using your Vaidya account. Connecting a wallet is optional.</p>
+        <button className="btn-primary mr-3" onClick={() => setOpened(true)}>View private reports</button>
+        <button className="font-semibold underline" disabled={wallet.connecting} onClick={wallet.connectWallet}>{wallet.connecting ? 'Connecting…' : 'Connect wallet'}</button>
         {wallet.walletError && <p className="mt-3" role="alert">{wallet.walletError}</p>}
         {wallet.mobileWalletUrl && <a className="block underline mt-3" href={wallet.mobileWalletUrl} referrerPolicy="no-referrer">Open in MetaMask</a>}
-      </> : failed ? <p role="alert">Unable to load records for this wallet.</p>
+      </> : failed ? <p role="alert">Unable to load records for your account.</p>
         : !records ? <p role="status">Loading records…</p>
-        : !records.length ? <p>No records found for this wallet.</p>
+        : !records.length ? <p>No records found for your account.</p>
         : records.map(record => {
           const doctor = record.doctorWallet && doctors.find(d => d.walletAddress?.toLowerCase() === record.doctorWallet.toLowerCase());
           return (

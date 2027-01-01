@@ -6,6 +6,7 @@ const { validateConfig } = require('./config');
 const { createApp, frontend } = require('./app');
 const mail = require('./utils/sendEmail');
 
+const { configuredRegistry } = require('./utils/reportChain');
 const local = process.argv.includes('--local');
 let database;
 let server;
@@ -44,7 +45,7 @@ async function start() {
   const port = process.env.PORT || 5000;
   const host = production ? '0.0.0.0' : '127.0.0.1';
   await new Promise((resolve, reject) => {
-    server = createApp().listen(port, host, resolve);
+    server = createApp({ registry: configuredRegistry(local) }).listen(port, host, resolve);
     server.once('error', reject);
   });
   console.log(production ? 'Vaidya listening on port ' + port : 'Open http://127.0.0.1:' + port + '/login');

@@ -1,41 +1,20 @@
 const express = require('express');
 const router = express.Router();
-const { id, getAddress, verifyMessage, ZeroAddress } = require('ethers');
-const { reportMessage } = require('../utils/reportMessage.mjs');
+const validProof = require('../utils/validProof');
+const { catalog, encodeSummary } = require('../utils/reportChain');
 const MockIPFS = require('../models/MockIPFS');
 const User = require('../models/User');
 const { auth, verifiedCheck, roleCheck } = require('../middleware/auth');
 
 const readers = [auth, verifiedCheck, roleCheck(['PATIENT', 'DOCTOR'])];
 
-// Deliberately publish only the contract's public address, never an RPC key.
-router.get('/wallet/config', readers, (_req, res) => {
-  const address = process.env.SEPOLIA_MEDICAL_RECORDS_ADDRESS?.trim();
-  if (!address) return res.json({ mode: 'signed' });
-  try {
-    const MedicalRecords = getAddress(address);
-    if (MedicalRecords !== ZeroAddress) return res.json({ mode: 'chain', chainId: 11155111, MedicalRecords });
-  } catch { /* Invalid configuration must not silently enable off-chain writes. */ }
-  return res.status(503).json({ msg: 'Check the configured Sepolia contract address.' });
+router.get('/wallet/config', readers, (req, res) => {
+  const target = req.app.locals.registry?.target;
+  res.json({ mode: 'signed', target, catalog: target ? catalog : undefined });
 });
-
-function validProof({ data, doctor, cid, proof }) {
-  try {
-    const message = reportMessage(id, {
-      origin: proof.origin, doctorId: String(doctor), patientHashId: proof.patientHashId, cid, data
-    });
-    const signer = verifyMessage(message, proof.signature);
-    return signer !== ZeroAddress && signer.toLowerCase() === proof.doctorWallet.toLowerCase();
-  } catch {
-    return false;
-  }
-}
 
 router.post('/wallet/reports', auth, verifiedCheck, roleCheck(['DOCTOR']), async (req, res, next) => {
   try {
-    if (process.env.SEPOLIA_MEDICAL_RECORDS_ADDRESS?.trim()) {
-      return res.status(409).json({ msg: 'Sepolia is enabled. Reconnect your wallet.' });
-    }
     const { cid, data, patientHashId, signature } = req.body || {};
     const origin = process.env.APP_ORIGIN || req.get('origin');
     if (!origin || typeof cid !== 'string' || !/^DOC-[a-f0-9]{32}$/.test(cid) ||
@@ -48,6 +27,9 @@ router.post('/wallet/reports', auth, verifiedCheck, roleCheck(['DOCTOR']), async
     if (typeof report?.diagnosis !== 'string' || !report.diagnosis.trim() ||
         typeof report.prescription !== 'string' || !report.prescription.trim()) {
       return res.status(400).json({ msg: 'Enter a diagnosis and prescription.' });
+    }
+    if (report.summary !== undefined && (!req.app.locals.registry || !encodeSummary(report.summary))) {
+      return res.status(400).json({ msg: 'Use the three listed summary categories only.' });
     }
     const proof = { signature, origin, patientHashId, doctorWallet: req.user.walletAddress };
     const record = { cid, data, doctor: req.user.id, proof };
@@ -81,32 +63,8 @@ router.get('/wallet/reports', readers, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// @route   POST api/ipfs/upload
-// @desc    Mock upload data to IPFS (stores in DB instead)
-// @access  Private (Doctor)
-router.post('/upload', auth, verifiedCheck, async (req, res) => {
-  try {
-    if (req.user.role !== 'DOCTOR') {
-      return res.status(403).json({ msg: 'Not authorized to upload records' });
-    }
-    
-    const { cid, data, patientHashId } = req.body;
-    
-    if(typeof cid !== 'string' || !cid || typeof data !== 'string' || !data || typeof patientHashId !== 'string' || !patientHashId) {
-        return res.status(400).json({ msg: 'Missing IPFS CID or Data' });
-    }
-
-    const patient = await User.findOne({ role: 'PATIENT', hashId: patientHashId });
-    if (!patient) return res.status(404).json({ msg: 'Patient not found' });
-    const mockRecord = new MockIPFS({ cid, data, doctor: req.user.id, patient: patient._id });
-    await mockRecord.save();
-
-    res.json({ success: true, cid });
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server Error');
-  }
-});
+// Retired the old unsigned write path. Keep previously stored documents readable.
+router.post('/upload', auth, verifiedCheck, (_req, res) => res.sendStatus(410));
 
 // @route   GET api/ipfs/:cid
 // @desc    Mock fetch data from IPFS 
@@ -125,7 +83,23 @@ router.get('/:cid', readers, async (req, res) => {
     if (record.proof && !validProof(record)) {
       return res.status(409).json({ msg: 'Report signature verification failed.' });
     }
-    res.json({ data: record.data, signatureVerified: !!record.proof });
+    const registry = req.app.locals.registry;
+    const publication = record.publication;
+    let onChain = false;
+    if (publication && registry && publication.chainId === registry.target.chainId &&
+        publication.contract === registry.target.contract) {
+      try {
+        const row = await registry.read(publication.publicId);
+        const draft = JSON.parse(record.data).summary;
+        onChain = !!row && !!encodeSummary(draft) && Object.keys(draft).every(key => row[key] === draft[key]);
+        if (onChain && !publication.confirmed) {
+          await MockIPFS.updateOne({ _id: record._id, 'publication.publicId': publication.publicId },
+            { $set: { 'publication.confirmed': true } });
+          publication.confirmed = true;
+        }
+      } catch { /* Private reports remain readable during an RPC outage. */ }
+    }
+    res.json({ data: record.data, signatureVerified: !!record.proof, target: registry?.target, publication, onChain });
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');

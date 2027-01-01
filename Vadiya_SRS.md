@@ -10,7 +10,7 @@ This specification describes the hackathon build for developers, testers and rev
 
 | Website role | Main actions | Access boundary |
 | --- | --- | --- |
-| Patient | Book a visit and view personal appointments and reports. | Can read only their own visits and reports addressed to them. |
+| Patient | Book a visit, read reports and approve public summaries. | Private visits and reports are restricted to the patient’s account. |
 | Doctor | Find patients and write reports. The API also permits updates to assigned visits. | Needs professional approval. The report screen also checks the doctor’s registered wallet. |
 | Nurse | View appointments and add vital signs to visit notes. | Needs professional approval. Cannot retrieve report text. |
 | Staff | Select patients, schedule visits and review the appointment list. | Requires a separately provisioned account. Public registration excludes staff. |
@@ -18,7 +18,7 @@ This specification describes the hackathon build for developers, testers and rev
 
 ### Independent permissions
 
-The website owner approves clinical access. The contract deployer enrolls wallets that can write blockchain references. The two permissions remain separate even if one person holds both.
+The owner approves doctors. A verified doctor signs a private report with a registered wallet. Only the intended patient can authorize a public summary through the app. A dedicated service account submits the transaction.
 
 ### Scope limits
 
@@ -62,29 +62,29 @@ The API limits patients to their own visits and doctors to assigned visits. Veri
 
 The service does not enforce facility isolation or prevent overlapping bookings. During a demonstration, choose distinct times and confirm the saved appointment before retrying a submission.
 
-## 4 Reports and wallet access
+## 4 Reports and patient approval
 
-Each report involves two writes. The server saves the diagnosis and prescription in MongoDB. The doctor then signs a blockchain transaction that links a public record ID to the stored document reference.
+The full report stays in MongoDB. A doctor may include a separate summary for the patient to review. The patient can keep it private or publish it on the configured test network.
 
 | ID | Required behavior | Acceptance check |
 | --- | --- | --- |
-| FR-13 | Allow a verified doctor to find a patient by patient ID. Require a linked patient wallet for the blockchain step. | An unknown patient ID returns HTTP 404. A patient without a wallet can still book appointments. |
-| FR-14 | Check the wallet network, deployed contract and connected doctor address in the report screen. | A mismatched or unenrolled doctor wallet cannot submit through the screen. Website approval alone does not enroll a wallet. |
-| FR-15 | Store report text with a document reference and both the author and patient account IDs. | A verified doctor can save a report for an existing patient. An invalid patient ID cannot create a report. |
-| FR-16 | Restrict document retrieval to the intended patient and the verified author. | Another patient or doctor cannot retrieve the text using the same reference. Older documents without ownership stay inaccessible. |
-| FR-17 | Allow only the contract deployer to enroll doctors. Allow enrolled wallets to add a unique record ID, patient address and document reference. | Reject duplicate IDs, empty references and the zero patient address. Save the sender address and block timestamp on success. |
+| FR-13 | Let a verified doctor find a patient by patient ID. | A patient can receive and read reports without a wallet. |
+| FR-14 | Check the doctor’s wallet signature over the report, patient, author, document ID and site. | Reject a changed message or wrong signer. Check the signature again on retrieval. |
+| FR-15 | Keep the report, accounts, signature and optional publication details in MongoDB. | Only the patient and verified author may retrieve the full report. |
+| FR-16 | Offer three preset categories for diagnosis, prescription and treatment. Require the patient to approve the exact values and target. | Reject free text, missing consent, an altered selection, a revoked doctor or another patient. Saving alone never publishes. |
+| FR-17 | Have the relayer send a fresh random ID and three codes. Allow public reads through /reports. | Reject any other sender, unknown codes or duplicate IDs. Match the on-chain summary to the patient’s preview. |
 
-### What a reference proves
+### Limits of privacy
 
-The application generates random record and document IDs. They cannot prove that the stored text is unchanged. The route named /api/ipfs uses MongoDB. The app provides no external IPFS storage or end-to-end report encryption. Anyone can read public chain references, wallet addresses and timestamps.
+The public contract contains no patient or doctor address field. Timing and category combinations may still identify a person. The service retains the identity link. The relayer is trusted to enforce approval. Use fictional cases only.
 
 ### Interrupted writes
 
-If the doctor declines a signature or a transaction fails, the database copy can remain without a chain entry. Check the transaction receipt and stored reference before retrying. The app has no automatic rollback across the two systems.
+Record consent and reserve the public ID before sending. Check the contract before retrying with that ID. An outage leaves the private report accessible.
 
 ## 5 Architecture and interfaces
 
-The production Docker image serves the React build and Express API from one HTTPS origin. The browser sends requests to the API with a session cookie. A compatible wallet handles the optional blockchain connection separately.
+The production Docker image serves the React build and Express API from one HTTPS origin. The browser sends requests to the API with a session cookie. A doctor signs a digest in their wallet. Only the service submits blockchain transactions.
 
 | Interface | Responsibility | Data or dependency |
 | --- | --- | --- |
@@ -92,15 +92,15 @@ The production Docker image serves the React build and Express API from one HTTP
 | /api/verification and /api/admin | Submit and review credentials, list users and view counts. | VerificationRequest holds document links, role, account ID and review status. |
 | /api/hospitals | List facilities, search by location and list linked doctors. | Hospital records include address, city and geographic coordinates. |
 | /api/appointments | Schedule, list and update visits. | Appointment holds patient and doctor IDs, visit time, status and notes. |
-| /api/ipfs | Save report text at /upload and retrieve it by document reference. | MockIPFS holds the reference, text and both account IDs. |
+| /api/ipfs | Save signed reports and read authorized documents. | MockIPFS stores the private content and optional publication details. |
 | SMTP | Deliver verification codes and booking confirmations through an authenticated sender. | Requires TLS and valid sender credentials. Inbox delivery needs a live check. |
-| MedicalRecords.sol | Enroll doctors, write references and read public record metadata. | The browser build uses the address and chain ID from contracts/contract-address.json. |
+| /api/reports | Publish approved summaries and list or find public entries. | PublicReports stores a random ID and three codes. The API checks the network and category labels. |
 
 ### Local and hosted data
 
-Local mode binds to the laptop and keeps MongoDB data under server/.local across restarts. Restarting the local Hardhat chain resets records and wallet enrollments. The hosted service uses a separate persistent MongoDB database. Local accounts and visits do not sync to it.
+Local mode keeps private records under server/.local. Restarting Hardhat resets its chain. Hosted accounts and reports use a separate MongoDB database.
 
-A public wallet demonstration needs a reachable test network and a client rebuilt with that deployment’s address. The local network uses chain ID 31337. An ordinary hosted login or booking needs no blockchain connection.
+Sepolia requires a dedicated relayer key, HTTPS RPC and PublicReports address on the server. Private reports and appointments work without those settings.
 
 ## 6 Quality and release checks
 
@@ -116,9 +116,9 @@ The following checks define how to evaluate a build. Passing the local checks le
 
 ### Evidence and open checks
 
-TEST_REPORT.md records 14 API checks and 20 mobile browser checks. The mobile suite simulates API responses. The separate owner test uses a disposable database and captured mail.
+TEST_REPORT.md records 15 API checks and 38 mobile browser checks. The mobile suite simulates API responses. The separate owner test uses a disposable database and captured mail.
 
-Before sharing the public link, verify owner inbox delivery, a patient’s denied admin access, logout, booking persistence and phone navigation over HTTPS. If presenting wallets, also verify enrollment and a confirmed testnet transaction.
+Before sharing the public link, verify owner inbox delivery, a patient’s denied admin access, logout, booking persistence and phone navigation over HTTPS. For Sepolia, verify the relayer address and read back the approved fictional summary.
 
 ### Supporting documents
 

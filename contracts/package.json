@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "hardhat test",
+    "test:reports": "hardhat run --network hardhat scripts/test-reports.js",
     "compile": "hardhat compile",
     "start:local": "hardhat compile && hardhat --config hardhat.local.js node --hostname 127.0.0.1 --port 8545",
     "node": "hardhat node",

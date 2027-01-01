@@ -93,30 +93,39 @@ A fresh database has no hospital directory or doctors. The owner-only hospital A
 
 ### Connect on Render
 
-Leave `SEPOLIA_MEDICAL_RECORDS_ADDRESS` unset for the default hosted mode. Use a dedicated test wallet. Sign in as a patient or approved doctor and select **Connect wallet**. Approve the account request in your browser extension. If you registered a wallet address, select that same account.
+Leave the three publishing settings below unset to run with private signed reports only. Sign in as an approved doctor and connect your registered test wallet. Patients can read their own reports without connecting a wallet.
 
 On Android or iPhone, open the public HTTPS login URL in the MetaMask browser. If your regular browser has no wallet, select **Connect wallet** and then **Open in MetaMask**. Sign in again inside MetaMask and connect. The [MetaMask link](https://docs.metamask.com/metamask-connect/evm/guides/metamask-exclusive/use-deeplinks/) passes only the public login address.
 
-To test a report, sign in as the verified doctor, search by the fictional patient's ID, enter a diagnosis and notes, then select **Sign and save report**. Review the site and document ID in the wallet message. The wallet receives a digest of the report. Vaidya verifies the doctor's signature and stores the report and signature in MongoDB. The patient can then connect and open **View signed report**. The signed-in account determines read access. This mode needs no ETH, network switch or blockchain transaction.
+To test a report, sign in as the verified doctor, search by the fictional patient's ID, enter a diagnosis and notes, then select **Sign and save report**. Review the site and document ID in the wallet message. The wallet receives a digest of the report. Vaidya verifies the doctor's signature and stores the report and signature in MongoDB. The patient can then choose **View private reports** and open **View signed report**. The signed-in account determines read access. This mode needs no ETH, network switch or blockchain transaction.
 
-### Optional Sepolia transactions
+### Optional Sepolia publication
 
-[Ethereum recommends Sepolia for application testing](https://ethereum.org/en/developers/docs/networks/). This mode uses the administrator-controlled MedicalRecords contract to record public references. Use fictional data and dedicated test wallets. Addresses, timestamps and references are public. The deployer and writing doctors need Sepolia test ETH.
+[Sepolia](https://ethereum.org/en/developers/docs/networks/) is a public test network. Only demonstrate fictional cases. Public transactions, times and summary combinations can reveal information. Existing contracts and previous transactions cannot be made private by this update.
 
-Keep `SEPOLIA_RPC_URL` and the dedicated test deployer's `PRIVATE_KEY` only in the ignored `contracts/.env` on your development computer. Never share them with the website or publish your laptop's development RPC. Run these commands only when you intend to deploy the contract and enroll a verified doctor. Both actions send test transactions.
+1. Use two new, dedicated test accounts. Fund the **deployer** and the **relayer** with Sepolia test ETH. Patients and doctors need no ETH. Never reuse their keys for the service.
+2. Use [contracts/.env.example](contracts/.env.example) as a reference. In the ignored `contracts/.env` on the laptop, set `SEPOLIA_RPC_URL`, `PRIVATE_KEY` (deployer only) and `RELAYER_ADDRESS` (public address of the second account). Keep the deployer key off Render.
+3. Run the following from the project root. The last command sends a real Sepolia test transaction and fixes the relayer address for this contract.
 
 ```powershell
+npm.cmd --prefix contracts ci
+npm.cmd --prefix contracts test -- --network hardhat
 Set-Location contracts
-npm.cmd ci
-npm.cmd test -- --network hardhat
 npx.cmd hardhat run scripts/deploy.js --network sepolia
-# Use the public address printed by the deploy command.
-$env:SEPOLIA_MEDICAL_RECORDS_ADDRESS = 'REPLACE_WITH_DEPLOYED_CONTRACT_ADDRESS'
-$env:DOCTOR_ADDRESS = 'REPLACE_WITH_REGISTERED_PUBLIC_TEST_WALLET'
-npx.cmd hardhat run scripts/enroll.js --network sepolia
 ```
 
-In **Render → Vaidya → Environment**, set `SEPOLIA_MEDICAL_RECORDS_ADDRESS` to the same public contract address and deploy the service. This leaves the laptop configuration unchanged. Reconnect with Sepolia enabled (chain 11155111). Use a patient with a linked test wallet. Website approval and contract enrollment are separate. Earlier signed reports remain available alongside contract records. Removing the setting restores signed mode and hides the contract timeline until re-enabled.
+4. Deploy the new application version on Render. Set these three private environment settings together on the existing web service and redeploy. Use a single instance with one dedicated relayer. No wallet or RPC secret belongs in the client, repository or chat.
+
+| Render setting | Value |
+| --- | --- |
+| SEPOLIA_MEDICAL_RECORDS_ADDRESS | New PublicReports address printed by the deploy command. An older MedicalRecords address is incompatible. |
+| SEPOLIA_RPC_URL | HTTPS endpoint for chain 11155111 |
+| RELAYER_PRIVATE_KEY | Dedicated test key matching RELAYER_ADDRESS. Limit its test balance. |
+
+5. Keep the existing MongoDB connection. The private report collection gains an optional publication field and a sparse unique index. Nothing backfills or publishes existing records. No new Atlas cluster or network rule is needed if the current service already connects.
+6. Visit `/reports` without signing in. Confirm the network, contract address and empty list. Walk through the [fictional case](HACKATHON.md) with a verified doctor and patient. Check the sender and public fields in the receipt. No doctor enrollment transaction is needed.
+
+With the three settings removed the site disables its explorer and publishing features. Existing Sepolia entries remain public. If the relayer key is compromised, stop publishing, replace the key and deploy a new contract. A changed deployment does not automatically migrate or republish past reports. If a submission times out, check the private report again before retrying. The server reuses the same public ID and the contract rejects duplicates.
 
 ## Free plan limits and common failures
 

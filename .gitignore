@@ -8,3 +8,5 @@ coverage/
 .env.*
 !.env.example
 /server/.local/
+/contracts/cache/
+/contracts/artifacts/

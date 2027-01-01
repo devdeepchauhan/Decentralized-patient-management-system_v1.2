@@ -2,7 +2,7 @@
 
 Vaidya is a React and Express application for appointments, professional verification and patient reports. The server serves the built web app and the API from one origin. It requires a persistent MongoDB database and an authenticated SMTP sender.
 
-**[Run locally](QUICKSTART.md)** · **[Host on free tiers](FREE_HOSTING.md)** · [Test results](TEST_REPORT.md)
+**[Hackathon walkthrough](HACKATHON.md)** · **[Run locally](QUICKSTART.md)** · **[Host on free tiers](FREE_HOSTING.md)** · [Test results](TEST_REPORT.md)
 
 ## Project documentation
 
@@ -24,6 +24,8 @@ For laptop testing, run `npm.cmd --prefix server run start:local` after the firs
 
 Appointments work without a wallet. On a hosted site, select **Connect wallet** using a browser extension or the MetaMask phone browser. Approved doctors can sign reports with their registered wallet without gas. The API verifies the signature when saving and opening a signed report.
 
-Report text stays in MongoDB. Access is limited to the author and intended patient. There is no end-to-end document encryption. Local Hardhat and optional hosted Sepolia store random report references on-chain. These references alone do not verify document integrity. On public networks, wallet addresses, timestamps and references are public. The contract administrator enrolls approved doctors separately.
+Patients can open private reports without a wallet. A verified doctor may propose a public summary using three fixed categories. The patient must review and approve the exact values. A shared relayer submits a random public ID and three category codes to [PublicReports](contracts/contracts/PublicReports.sol). Anyone can browse the contract through /reports without signing in.
+
+The full text, author, signature, patient and link to the public ID stay in MongoDB. There is no end-to-end document encryption. Public timing and category combinations can still identify someone. The previous MedicalRecords contract cannot hide participant addresses and is excluded from new publications.
 
 Use synthetic data. Hosting preparation and functional tests do not establish readiness for real patient data. Review privacy, staff access, auditing, backups and incident response before handling such data.
